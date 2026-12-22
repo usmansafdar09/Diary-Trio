@@ -2,20 +2,65 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#14663f">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#7a1f2b">
+  <meta name="description" content="Milk register for farms, riders and households">
   <title>Dairy Trio</title>
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icons/icon-192.png">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="icon" href="icons/logo.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <script>
+    // Set light or dark before the first paint, so the page never flashes the wrong one.
+    try {
+      const d = document.documentElement.dataset;
+      d.look = localStorage.getItem('dairytrio.look') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
+      if (sessionStorage.getItem('dairytrio.opened')) d.opened = '1';   // full animation once per visit, not on every reload
+    } catch { /* app.js sets the look */ }
+  </script>
+  <style>
+    /* Loading screen. Styled here, not in styles.css, so it shows before anything else has downloaded. */
+    #splash { position:fixed; inset:0; z-index:99; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; background:#7a1f2b; color:#fff; transition:opacity .5s; }
+    [data-look=dark] #splash { background:#5c1620; }
+    #splash.gone { opacity:0; pointer-events:none; }
+    #splash svg { width:min(58vw,240px); }
+    #splash b { font:750 38px/1.2 "Anek Latin",system-ui,sans-serif; }
+    #splash p { margin:0; font:600 18px/1.8 system-ui,sans-serif; text-align:center; min-height:66px; }
+    /* Milk rises in the can, then the bottle, then the glass, until all three stand at the same level. */
+    #splash .empty { opacity:.25; animation:show .5s both; }
+    #splash .milk { animation:rise 1s cubic-bezier(.3,.1,.3,1) both; } #splash .milk:nth-of-type(2) { animation-delay:.4s; } #splash .milk:nth-of-type(3) { animation-delay:1s; } #splash .milk:nth-of-type(4) { animation-delay:1.6s; }
+    #splash .top { animation:show .6s 2.4s both; }
+    #splash b { animation:name .7s 2.6s both; }
+    @keyframes show { from { opacity:0; } }
+    @keyframes rise { from { clip-path:inset(100% 0 0 0); } to { clip-path:inset(0); } }
+    @keyframes name { from { opacity:0; transform:translateY(8px); } }
+    [data-opened] #splash * { animation:none; }
+    @media (prefers-reduced-motion:reduce) { #splash * { animation:none !important; } }
+  </style>
 </head>
 <body>
-  <header><h1>Dairy Trio</h1><button id="lang"></button><button id="menu"></button></header>
+  <div id="splash"><svg viewBox="0 8 100 84" aria-hidden="true" fill="#fff"><path class="empty" d="M10 15.5H28A3 3 0 0 1 31 18.5V20.5A3 3 0 0 1 28 23.5H10A3 3 0 0 1 7 20.5V18.5A3 3 0 0 1 10 15.5ZM10 26.5H28Q35 31.5 35 41.5V55.5H3V41.5Q3 31.5 10 26.5ZM44.5 22.5H56.5A2.5 2.5 0 0 1 59 25V26A2.5 2.5 0 0 1 56.5 28.5H44.5A2.5 2.5 0 0 1 42 26V25A2.5 2.5 0 0 1 44.5 22.5ZM43.5 31.5H57.5Q57.5 38.5 62 44.5V55.5H39V44.5Q43.5 38.5 43.5 31.5ZM66 40.5H97L95.6 55.5H67.4ZM3 61.5H35V79.5Q35 84.5 30 84.5H8Q3 84.5 3 79.5ZM39 61.5H62V79.5Q62 84.5 57 84.5H44Q39 84.5 39 79.5ZM67.95 61.5H95.05L93.2 81.5Q93 84.5 90 84.5H73Q70 84.5 69.8 81.5Z"/><path class="milk" d="M3 61.5H35V79.5Q35 84.5 30 84.5H8Q3 84.5 3 79.5Z"/><path class="milk" d="M39 61.5H62V79.5Q62 84.5 57 84.5H44Q39 84.5 39 79.5Z"/><path class="milk" d="M67.95 61.5H95.05L93.2 81.5Q93 84.5 90 84.5H73Q70 84.5 69.8 81.5Z"/><path class="top" d="M10 15.5H28A3 3 0 0 1 31 18.5V20.5A3 3 0 0 1 28 23.5H10A3 3 0 0 1 7 20.5V18.5A3 3 0 0 1 10 15.5ZM10 26.5H28Q35 31.5 35 41.5V55.5H3V41.5Q3 31.5 10 26.5ZM44.5 22.5H56.5A2.5 2.5 0 0 1 59 25V26A2.5 2.5 0 0 1 56.5 28.5H44.5A2.5 2.5 0 0 1 42 26V25A2.5 2.5 0 0 1 44.5 22.5ZM43.5 31.5H57.5Q57.5 38.5 62 44.5V55.5H39V44.5Q43.5 38.5 43.5 31.5ZM66 40.5H97L95.6 55.5H67.4Z"/></svg>
+    <b>Dairy Trio</b><p role="status"></p></div>
+  <script>
+    // If the app has not arrived after 12 seconds, say so and let a tap try again.
+    window.slow = setTimeout(() => {
+      const s = document.getElementById('splash');
+      s.querySelector('p').innerHTML = 'Slow internet. Tap to try again.<br><span lang="ur" dir="rtl">انٹرنیٹ سست ہے۔ دوبارہ کے لیے دبائیں۔</span>';
+      s.onclick = () => location.reload();
+    }, 12000);
+  </script>
+  <link rel="stylesheet" href="styles.css">
+  <header><span id="mark"></span><button id="back" class="iconbtn" hidden></button>
+    <h1 id="title">Dairy Trio</h1><button id="look" class="iconbtn"></button><button id="lang"></button><button id="menu"></button></header>
+  <div id="switch"></div>
+  <div id="banner"></div>
   <main id="main"></main>
   <nav id="tabs"></nav>
   <dialog id="sheet"></dialog>
   <script src="core.js"></script>
+  <script src="accounts.js"></script>
   <script src="i18n.js"></script>
+  <script src="demo.js"></script>
+  <script src="bill-image.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

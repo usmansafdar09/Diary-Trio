@@ -21,7 +21,6 @@
   };
   const monthDates = (month) =>
     Array.from({ length: daysInMonth(month) }, (_, i) => `${month}-${pad(i + 1)}`);
-
   const addMonths = (month, n) => {
     const d = parseKey(month + '-01');
     d.setMonth(d.getMonth() + n);
@@ -32,28 +31,37 @@
     d.setDate(d.getDate() + n);
     return dateKey(d);
   };
-
-  // Is this customer expected on this date? Used only to highlight, never to
-  // record: a register must contain only what a person actually marked.
-  function isDue(customer, key) {
-    if (customer.freq !== 'alternate') return true;
-    const days = Math.round((parseKey(key) - parseKey(customer.startDate)) / 86400000);
-    return Math.abs(days) % 2 === 0;
-  }
-
   const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
+  /* ---------- schedule ---------- */
+  const isAway = (c, key) => !!c.awayFrom && key >= c.awayFrom && (!c.awayTo || key <= c.awayTo);
+
+  // Used only to highlight, never to record: a register must contain only
+  // what a person actually marked.
+  function isDue(c, key) {
+    if (c.startDate && key < c.startDate) return false;
+    if (isAway(c, key)) return false;
+    if (c.freq !== 'alternate') return true;
+    return Math.round((parseKey(key) - parseKey(c.startDate)) / 86400000) % 2 === 0;
+  }
+
+  // Days milk was expected but nobody wrote anything down.
+  const unmarkedDays = (person, entries, month, today) =>
+    monthDates(month).filter((k) => k <= today && isDue(person, k) && !entries[k]);
+
+  /* ---------- money ---------- */
   // entries: [{date, qty, rate}]  payments: [{date, amount}]
   // Each entry carries its own rate, so a price rise never rewrites old bills.
   function statement(entries, payments, month) {
-    let previous = 0, litres = 0, amount = 0, paid = 0, days = 0, noMilk = 0;
+    let previous = 0, litres = 0, amount = 0, paid = 0;
+    const byDay = {};                        // two deliveries in a day are still one day
     for (const e of entries) {
       const m = monthOf(e.date);
       if (m < month) previous += e.qty * e.rate;
       else if (m === month) {
         litres += e.qty;
         amount += e.qty * e.rate;
-        if (e.qty > 0) days++; else noMilk++;
+        byDay[e.date] = (byDay[e.date] || 0) + e.qty;
       }
     }
     for (const p of payments) {
@@ -61,32 +69,232 @@
       if (m < month) previous -= p.amount;
       else if (m === month) paid += p.amount;
     }
+    const totals = Object.values(byDay);
     return {
-      days, noMilk,
-      litres: round2(litres),
-      amount: round2(amount),
-      previous: round2(previous),
-      paid: round2(paid),
-      due: round2(previous + amount - paid),
+      days: totals.filter((q) => q > 0).length,
+      noMilk: totals.filter((q) => q === 0).length,
+      litres: round2(litres), amount: round2(amount), previous: round2(previous),
+      paid: round2(paid), due: round2(previous + amount - paid),
     };
   }
 
-  // Farm day: everything produced must be accounted for.
+  /* ---------- farm ---------- */
+  const ANIMALS = ['buffalo', 'cow', 'goat'];
+  const USES = ['home', 'calves', 'waste'];
+  const emptyDay = () => ({ am: {}, pm: {}, home: 0, calves: 0, waste: 0, sales: [] });
+
+  // Everything produced must be accounted for.
   function farmDay(day) {
-    const d = day || {};
-    const produced = (d.buffalo || 0) + (d.cow || 0) + (d.goat || 0);
-    const sold = (d.sales || []).reduce((s, x) => s + x.qty, 0);
-    const income = (d.sales || []).reduce((s, x) => s + x.qty * x.rate, 0);
-    const used = (d.home || 0) + (d.calves || 0) + (d.waste || 0);
+    const d = day || emptyDay();
+    const sum = (list, f) => list.reduce((s, x) => s + f(x), 0);
+    const am = sum(ANIMALS, (a) => d.am[a] || 0);
+    const pm = sum(ANIMALS, (a) => d.pm[a] || 0);
+    const sold = sum(d.sales, (x) => x.qty);
+    const used = sum(USES, (u) => d[u] || 0);
     return {
-      produced: round2(produced),
-      sold: round2(sold),
-      used: round2(used),
-      left: round2(produced - sold - used),
-      income: round2(income),
+      am: round2(am), pm: round2(pm), produced: round2(am + pm), sold: round2(sold), used: round2(used),
+      left: round2(am + pm - sold - used), income: round2(sum(d.sales, (x) => x.qty * x.rate)),
     };
   }
 
+  /* ---------- one person with a farm and a round ---------- */
+  // Milk moving from own farm to own round is one event, written on both sides with the
+  // same id. "own" keeps it out of the khata: nobody owes money to themselves.
+  function sendOwn(S, { id, date, shift, qty, rate }) {
+    (S.farm.days[date] ||= emptyDay()).sales.push({ id, name: '', qty, rate, own: true });
+    S.loads.push({ id, date, shift, farm: '', qty, rate, own: true });
+  }
+  function removeOwn(S, id) {
+    const keep = (x) => !(x.own && x.id === id);
+    S.loads = S.loads.filter(keep);
+    for (const d of Object.values(S.farm.days)) d.sales = d.sales.filter(keep);
+  }
+  // Farm and round as one business. Own milk cancels out, so it is never counted twice.
+  function business(S, month) {
+    const add = (list, f) => list.reduce((s, x) => s + f(x), 0);
+    const here = (list) => list.filter((x) => monthOf(x.date) === month);
+    const worth = (x) => x.qty * x.rate;
+    const days = Object.entries(S.farm.days).filter(([k]) => monthOf(k) === month).map(([, d]) => d);
+    const sales = days.flatMap((d) => d.sales), others = sales.filter((s) => !s.own);
+    const loads = here(S.loads).filter((l) => !l.own);
+    const given = Object.entries(S.entries).filter(([k]) => monthOf(k.split('|')[1]) === month).map(([, e]) => e);
+    const r = {
+      produced: add(days, (d) => farmDay(d).produced), used: add(days, (d) => farmDay(d).used),
+      sent: add(sales.filter((s) => s.own), (s) => s.qty), soldRiders: add(others, (s) => s.qty),
+      boughtLitres: add(loads, (l) => l.qty), delivered: add(given, (e) => e.qty),
+      houses: add(given, worth), riders: add(others, worth), bought: add(loads, worth),
+      farmCosts: add(here(S.farm.costs), (c) => c.amount), roundCosts: add(here(S.costs), (c) => c.amount),
+    };
+    r.profit = r.houses + r.riders - r.bought - r.farmCosts - r.roundCosts;
+    for (const k of Object.keys(r)) r[k] = round2(r[k]);
+    return r;
+  }
+
+  /* ---------- bill link: how a rider's record reaches a household without a server ---------- */
+  function encodeBill(b) {
+    const bytes = new TextEncoder().encode(JSON.stringify(b));
+    let s = '';
+    bytes.forEach((x) => { s += String.fromCharCode(x); });
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  // Anyone can craft a link, so rebuild the bill from checked values only.
+  function cleanBill(b) {
+    if (!b || !/^\d{4}-(0[1-9]|1[0-2])$/.test(b.month)) return null;
+    const n = (v) => (Number.isFinite(v) ? round2(v) : 0);
+    const days = {};
+    for (const [k, v] of Object.entries(b.days || {})) {
+      const d = Number(k);
+      if (Number.isInteger(d) && d >= 1 && d <= daysInMonth(b.month) && Number.isFinite(v) && v >= 0) days[d] = round2(v);
+    }
+    return { from: text(b.from, 60), to: text(b.to, 60), month: b.month, days,
+      amount: n(b.amount), previous: n(b.previous), paid: n(b.paid), due: n(b.due) };
+  }
+  function decodeBill(code) {
+    try {
+      const s = atob(String(code).replace(/-/g, '+').replace(/_/g, '/'));
+      return cleanBill(JSON.parse(new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)))));
+    } catch { return null; }
+  }
+  // mine: {date: {qty}}. Reports every day where the two records disagree.
+  function compareBill(mine, bill) {
+    return monthDates(bill.month).flatMap((date, i) => {
+      const m = mine[date] ? round2(mine[date].qty) : null;
+      const r = bill.days[i + 1] ?? null;
+      // "No milk" and "nothing written" cost the same, so they are not a dispute.
+      return (m || 0) === (r || 0) ? [] : [{ date, mine: m, rider: r }];
+    });
+  }
+
+  /* ---------- stored data ---------- */
+  const text = (v, max = 80) => (typeof v === 'string' ? v.slice(0, max) : '');
+  const MILKS = ['buffalo', 'cow', 'mix'];
+  const SHIFTS = ['am', 'pm'];
+  const isDate = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+  const blank = () => ({
+    v: 2, role: null, lang: 'en', name: '', lastBackup: '',
+    customers: [], entries: {}, payments: [], loads: [], farmPaid: [], costs: [],   // rider
+    farm: { name: '', days: {}, paid: [], costs: [] },                                        // farm
+    me: { supplier: '', qty: 1, rate: 220, freq: 'daily', startDate: dateKey(new Date()),
+      entries: {}, payments: [], bills: {} },                                       // household
+  });
+
+  // Two open copies of the app share one register. "base" is what this copy last saw, "mine" is what
+  // it holds now, "theirs" is what the other copy has written since. Only what I changed beats theirs.
+  const same = (a, b) => {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every((k) => k in b && same(a[k], b[k]));
+  };
+  const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  const hasIds = (v) => Array.isArray(v) && v.every((x) => x && typeof x.id === 'string');
+  function merge(base, mine, theirs) {
+    if (same(theirs, base)) return mine;
+    if (same(mine, base)) return theirs;
+    // Houses, payments and so on are matched by id, so both copies' new rows survive.
+    if (hasIds(base) && hasIds(mine) && hasIds(theirs)) {
+      const map = (list) => Object.fromEntries(list.map((x) => [x.id, x]));
+      const all = merge(map(base), map(mine), map(theirs));
+      const ids = (list) => list.map((x) => x.id).filter((id) => base.some((b) => b.id === id));
+      // My order wins only if I reordered the old rows.
+      const moved = !same(ids(mine), base.map((x) => x.id).filter((id) => mine.some((m) => m.id === id)));
+      const order = [...(moved ? mine : theirs), ...(moved ? theirs : mine)].map((x) => x.id);
+      return [...new Set(order)].filter((id) => Object.hasOwn(all, id)).map((id) => all[id]);
+    }
+    if (isObj(base) && isObj(mine) && isObj(theirs)) {
+      const out = {};
+      for (const k of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
+        const has = (o) => Object.hasOwn(o, k);
+        // A key missing on one side that base had was deleted there; keep it deleted unless the other side edited it.
+        if (has(mine) && has(theirs)) out[k] = merge(has(base) ? base[k] : isObj(mine[k]) ? {} : Array.isArray(mine[k]) ? [] : undefined, mine[k], theirs[k]);
+        else if (!has(base)) out[k] = has(mine) ? mine[k] : theirs[k];
+        else if (!same(base[k], has(mine) ? mine[k] : theirs[k])) out[k] = has(mine) ? mine[k] : theirs[k];
+      }
+      return out;
+    }
+    return mine;                                     // both changed the same value: the latest save wins
+  }
+
+  // A backup is due a week after the last one, or a week after the first record if there is none.
+  function backupDue(S, today) {
+    const dates = [
+      ...Object.keys(S.entries).map((k) => k.split('|')[1]), ...Object.keys(S.farm.days), ...Object.keys(S.me.entries),
+      ...[S.loads, S.payments, S.costs, S.farmPaid, S.farm.paid, S.farm.costs, S.me.payments].flat().map((x) => x.date),
+    ].sort();
+    if (!dates.length) return null;
+    const since = S.lastBackup || dates[0];
+    const days = Math.round((parseKey(today) - parseKey(since)) / 86400000);
+    return days >= 7 ? { days, never: !S.lastBackup } : null;
+  }
+
+  // Rebuilds state from any v1 or v2 data, keeping only known fields of the right type.
+  // One function covers both upgrading phones and restoring files someone may have edited.
+  function normalise(raw) {
+    if (!raw || (raw.v !== 1 && raw.v !== 2)) return null;
+    const out = blank();
+    const num = (v, d = 0) => (Number.isFinite(v) && v >= 0 ? v : d);
+    const id = (v) => (typeof v === 'string' && /^[a-z0-9]{1,40}$/i.test(v) ? v : null);
+    const pick = (v, list) => (list.includes(v) ? v : list[0]);
+    const arr = (v) => (Array.isArray(v) ? v : []);
+    const obj = (v) => (v && typeof v === 'object' ? v : {});
+    const rows = (list, extra) => arr(list).filter((x) => x && id(x.id) && isDate(x.date))
+      .map((x) => ({ id: x.id, date: x.date, ...extra(x) }));
+    const entry = (e) => ({ qty: num(e?.qty), rate: num(e?.rate) });
+    const own = (x) => (x.own === true ? { own: true } : {});
+    const paid = (x) => ({ amount: num(x.amount) });
+
+    out.role = [null, 'delivery', 'farm', 'me', 'both'].includes(raw.role) ? raw.role : null;
+    out.lang = pick(raw.lang, ['en', 'ur']);
+    out.name = text(raw.name, 60);
+    out.lastBackup = isDate(raw.lastBackup) ? raw.lastBackup : '';
+
+    out.customers = arr(raw.customers).filter((c) => c && id(c.id)).map((c) => ({
+      id: c.id, name: text(c.name, 60), phone: text(c.phone, 20), area: text(c.area),
+      // v1 had one quantity and no milk type or shift.
+      plan: (raw.v === 1 ? [{ milk: 'mix', shift: 'am', qty: c.qty, rate: c.rate }] : arr(c.plan)).slice(0, 6)
+        .map((p) => ({ milk: pick(p.milk, MILKS), shift: pick(p.shift, SHIFTS), ...entry(p) })),
+      freq: pick(c.freq, ['daily', 'alternate']),
+      startDate: isDate(c.startDate) ? c.startDate : dateKey(new Date()),
+      active: c.active !== false,
+      awayFrom: isDate(c.awayFrom) ? c.awayFrom : '', awayTo: isDate(c.awayTo) ? c.awayTo : '',
+    }));
+    for (const [k, e] of Object.entries(obj(raw.entries))) {
+      const [cid, date, shift = 'am', milk = 'mix'] = k.split('|');
+      if (id(cid) && isDate(date) && SHIFTS.includes(shift) && MILKS.includes(milk)) {
+        out.entries[[cid, date, shift, milk].join('|')] = entry(e);
+      }
+    }
+    out.payments = rows(raw.payments, (x) => ({ cid: id(x.cid) || '', ...paid(x) }));
+    out.loads = rows(raw.loads, (x) => ({ shift: pick(x.shift, SHIFTS), farm: text(x.farm, 60), ...entry(x), ...own(x) }));
+    out.farmPaid = rows(raw.farmPaid, (x) => ({ name: text(x.name, 60), ...paid(x) }));
+    const cost = (x) => ({ cat: text(x.cat, 20), ...paid(x) });
+    out.costs = rows(raw.costs, cost);
+
+    const farm = obj(raw.farm);
+    out.farm.name = text(farm.name, 60);
+    for (const [k, d] of Object.entries(obj(raw.v === 1 ? farm : farm.days))) {
+      if (!isDate(k) || !d) continue;
+      const milking = (m) => Object.fromEntries(ANIMALS.map((a) => [a, num(obj(m)[a])]));
+      out.farm.days[k] = {
+        am: milking(raw.v === 1 ? d : d.am), pm: milking(d.pm),
+        home: num(d.home), calves: num(d.calves), waste: num(d.waste),
+        sales: arr(d.sales).filter((s) => s && id(s.id)).map((s) => ({ id: s.id, name: text(s.name, 60), ...entry(s), ...own(s) })),
+      };
+    }
+    out.farm.paid = rows(farm.paid, (x) => ({ name: text(x.name, 60), ...paid(x) }));
+    out.farm.costs = rows(farm.costs, cost);
+
+    const me = obj(raw.me);
+    Object.assign(out.me, { supplier: text(me.supplier, 60), qty: num(me.qty, 1), rate: num(me.rate, 220),
+      freq: pick(me.freq, ['daily', 'alternate']), startDate: isDate(me.startDate) ? me.startDate : out.me.startDate });
+    for (const [k, e] of Object.entries(obj(me.entries))) if (isDate(k)) out.me.entries[k] = entry(e);
+    out.me.payments = rows(me.payments, paid);
+    for (const b of Object.values(obj(me.bills))) { const c = cleanBill(b); if (c) out.me.bills[c.month] = c; }
+    return out;
+  }
+
+  /* ---------- sharing ---------- */
   // 03001234567 -> 923001234567 (format wa.me expects)
   function waNumber(phone) {
     let p = String(phone || '').replace(/\D/g, '');
@@ -94,7 +302,8 @@
     else if (p.startsWith('0')) p = '92' + p.slice(1);
     return p;
   }
-
+  // Pakistani mobiles must be complete; other countries only need a sensible length.
+  const validPhone = (phone) => { const p = waNumber(phone); return p.startsWith('92') ? /^923\d{9}$/.test(p) : /^\d{10,15}$/.test(p); };
   // Quote every cell, and defuse text that Excel would run as a formula.
   function csvCell(v) {
     let s = String(v ?? '');
@@ -102,8 +311,9 @@
     return `"${s.replace(/"/g, '""')}"`;
   }
 
-  const api = { dateKey, monthOf, parseKey, daysInMonth, monthDates, addMonths, addDays,
-    isDue, statement, farmDay, round2, waNumber, csvCell };
+  const api = { dateKey, monthOf, parseKey, daysInMonth, monthDates, addMonths, addDays, round2,
+    isAway, isDue, unmarkedDays, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
+    encodeBill, decodeBill, compareBill, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;
 })(this);

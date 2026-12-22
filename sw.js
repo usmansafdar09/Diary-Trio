@@ -1,8 +1,9 @@
 // Network first, cache as fallback: testers get fixes as soon as they have signal,
 // and the app still opens with none. Bump CACHE when the file list changes.
-const CACHE = 'dairytrio-v1';
-const FILES = ['./', 'index.html', 'styles.css', 'core.js', 'i18n.js', 'app.js',
-  'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const CACHE = 'dairytrio-v9';
+const FILES = ['./', 'index.html', 'styles.css', 'core.js', 'accounts.js', 'i18n.js', 'demo.js', 'bill-image.js', 'app.js',
+  'fonts/anek-latin.woff2', 'fonts/nastaliq.woff2',
+  'manifest.webmanifest', 'icons/logo.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));

@@ -3,450 +3,1045 @@
 (function () {
   'use strict';
   const C = Core;
-  const KEY = 'dairytrio.v1';
   const today = () => C.dateKey(new Date());
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-  const blank = () => ({
-    v: 1, role: null, lang: 'en',
-    customers: [], entries: {}, payments: [],          // delivery rider
-    farm: {},                                          // date -> farm day
-    me: { supplier: '', qty: 1, rate: 220, entries: {}, payments: [] }, // customer
-  });
-
-  function load() {
-    try { return Object.assign(blank(), JSON.parse(localStorage.getItem(KEY)) || {}); }
-    catch { return blank(); }
-  }
-  let S = load();
-  const view = { tab: null, date: today(), month: C.monthOf(today()) };
+  /* ---------- state ---------- */
+  // window.PREVIEW swaps in a store that forgets everything, for showing the app around.
+  const memory = new Map();
+  const store = window.PREVIEW ? { getItem: (k) => memory.get(k) ?? null, setItem: (k, v) => memory.set(k, v), removeItem: (k) => memory.delete(k) } : localStorage;
+  const A = createAccounts(store, C);
+  const LANG = 'dairytrio.lang';
+  let demo = false, person = null, S = C.blank(), grouped = null;
+  S.lang = store.getItem(LANG) === 'ur' ? 'ur' : 'en';
+  const view = { door: null, mode: null, tab: null, date: today(), month: C.monthOf(today()), shift: new Date().getHours() < 14 ? 'am' : 'pm', left: false, q: '' };
 
   const t = (k) => (STRINGS[k] || [k, k])[S.lang === 'ur' ? 1 : 0];
+  // "seen" is the saved register as this copy last read or wrote it.
+  let seen = null;
+  const parsed = (text) => { try { return C.normalise(JSON.parse(text)); } catch { return null; } };
+  // Brings in whatever another open copy saved. Language and which screen you are on stay yours.
+  function mergeOthers() {
+    const now = A.raw(person.id);
+    if (now === seen) return false;
+    const theirs = parsed(now), base = parsed(seen) || C.blank();
+    seen = now;
+    if (!theirs) return false;
+    const { role, lang } = S;
+    S = Object.assign(C.merge(base, S, theirs), { role, lang });
+    grouped = null;
+    return true;
+  }
   function save() {
-    try { localStorage.setItem(KEY, JSON.stringify(S)); }
-    catch { alert(t('saveFailed')); }
+    grouped = null;
+    if (demo || !person) return;
+    mergeOthers();
+    try { A.save(person.id, S); seen = A.raw(person.id); } catch { toast(t('saveFailed')); }
+  }
+  // Every change goes through here: act at once, then offer Undo.
+  // Quicker on a doorstep than an "Are you sure?" before each tap.
+  function change(msg, fn, after) {
+    const before = JSON.stringify(S);
+    fn();
+    const done = JSON.stringify(S);
+    save(); render(); after?.();
+    toast(msg, () => {
+      const { role, lang } = S;
+      S = Object.assign(C.merge(JSON.parse(done), JSON.parse(before), S), { role, lang });
+      save(); render(); after?.();
+    });
   }
 
+  /* ---------- small helpers ---------- */
   // Everything typed by a user is escaped before it goes into HTML.
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const money = (n) => `${t('rs')} ${C.round2(n).toLocaleString('en-PK')}`;
+  const num = (n) => C.round2(n).toLocaleString('en-PK');
+  const moneyText = (n) => `${n < 0 ? '−' : ''}${t('rs')} ${num(Math.abs(n))}`;
+  const money = (n) => `<bdi>${moneyText(n)}</bdi>`;
+  const lit = (n) => `<bdi>${num(n)} ${t('L')}</bdi>`;
   const locale = () => (S.lang === 'ur' ? 'ur-PK' : 'en-GB');
-  const niceDate = (k) => C.parseKey(k).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short' });
-  const niceMonth = (m) => C.parseKey(m + '-01').toLocaleDateString(locale(), { month: 'long', year: 'numeric' });
+  const fmt = (k, o) => C.parseKey(k).toLocaleDateString(locale(), o);
+  const niceDate = (k) => fmt(k, { weekday: 'short', day: 'numeric', month: 'short' });
+  const niceMonth = (m) => fmt(m + '-01', { month: 'long', year: 'numeric' });
+  // Browsers only offer Latin letters for short Urdu weekdays.
+  const UR_DAYS = ['اتوار', 'پیر', 'منگل', 'بدھ', 'جمعرات', 'جمعہ', 'ہفتہ'];
+  const weekday = (k) => (S.lang === 'ur' ? UR_DAYS[C.parseKey(k).getDay()] : fmt(k, { weekday: 'narrow' }));
   const $ = (sel, el = document) => el.querySelector(sel);
+  const on = (el, sel, fn, ev = 'click') => el.querySelectorAll(sel).forEach((n) => n.addEventListener(ev, (e) => fn(n, e)));
+  const sum = (list, f) => list.reduce((s, x) => s + f(x), 0);
+  const inMonth = (list) => list.filter((x) => C.monthOf(x.date) === view.month);
 
-  /* ---------- data helpers ---------- */
-  const entryKey = (cid, date) => `${cid}|${date}`;
-  const entriesOf = (cid) => Object.entries(S.entries)
-    .filter(([k]) => k.startsWith(cid + '|'))
-    .map(([k, e]) => ({ date: k.split('|')[1], ...e }));
-  const paymentsOf = (cid) => S.payments.filter((p) => p.cid === cid);
-  const myEntries = () => Object.entries(S.me.entries).map(([date, e]) => ({ date, ...e }));
-  const activeCustomers = () => S.customers.filter((c) => c.active);
+  const PATHS = {
+    round: '<circle cx="6" cy="17" r="3"/><circle cx="18" cy="17" r="3"/><path d="M6 17l4-7h5l3 7M13 6h3l2 4M9 17h6"/>',
+    register: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 3v18M4 9h16M4 15h16"/>',
+    khata: '<rect x="3" y="6" width="18" height="12" rx="1"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9v0M18 15v0"/>',
+    houses: '<path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/>',
+    milking: '<path d="M9 3h6M10 3v3l-3 4v10h10V10l-3-4V3M7 14h10"/>',
+    month: '<rect x="4" y="5" width="16" height="16" rx="1"/><path d="M4 10h16M8 3v4M16 3v4"/>',
+    costs: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>',
+    prev: '<path d="M15 5l-7 7 7 7"/>', next: '<path d="M9 5l7 7-7 7"/>', back: '<path d="M20 12H4M11 5l-7 7 7 7"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>', moon: '<path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    up: '<path d="M6 14l6-6 6 6"/>', down: '<path d="M6 10l6 6 6-6"/>', check: '<path d="M5 13l4 4L19 7"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  };
+  PATHS.today = PATHS.milking; PATHS.bill = PATHS.costs;
+  // Drawn in the text colour, so the logo suits any cover.
+  const LOGO = '<svg viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" d="M10 15.5H28A3 3 0 0 1 31 18.5V20.5A3 3 0 0 1 28 23.5H10A3 3 0 0 1 7 20.5V18.5A3 3 0 0 1 10 15.5ZM10 26.5H28Q35 31.5 35 41.5V55.5H3V41.5Q3 31.5 10 26.5ZM44.5 22.5H56.5A2.5 2.5 0 0 1 59 25V26A2.5 2.5 0 0 1 56.5 28.5H44.5A2.5 2.5 0 0 1 42 26V25A2.5 2.5 0 0 1 44.5 22.5ZM43.5 31.5H57.5Q57.5 38.5 62 44.5V55.5H39V44.5Q43.5 38.5 43.5 31.5ZM66 40.5H97L95.6 55.5H67.4ZM3 61.5H35V79.5Q35 84.5 30 84.5H8Q3 84.5 3 79.5ZM39 61.5H62V79.5Q62 84.5 57 84.5H44Q39 84.5 39 79.5ZM67.95 61.5H95.05L93.2 81.5Q93 84.5 90 84.5H73Q70 84.5 69.8 81.5Z"/></svg>';
+  $('#mark').innerHTML = LOGO;
+  const icon = (n) => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${PATHS[n]}</svg>`;
 
-  /* ---------- bottom sheet ---------- */
+  /* ---------- toast and sheet ---------- */
   const sheet = $('#sheet');
-  function openSheet(html, wire) {
-    sheet.innerHTML = `${html}<button class="btn ghost" data-close>${t('cancel')}</button>`;
-    sheet.querySelector('[data-close]').onclick = () => sheet.close();
-    if (wire) wire(sheet);
-    if (!sheet.open) sheet.showModal();
+  let toastTimer;
+  function toast(msg, undo) {
+    $('#toast')?.remove();
+    const el = document.createElement('div');
+    el.id = 'toast'; el.setAttribute('role', 'status');
+    el.innerHTML = `<span>${esc(msg)}</span>${undo ? `<button>${t('undo')}</button>` : ''}`;
+    // An open dialog makes the rest of the page inert, so the toast must live inside it.
+    (sheet.open ? sheet : document.body).append(el);
+    if (undo) $('button', el).onclick = () => { el.remove(); undo(); };
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.remove(), 5000);
   }
+  // "parent" is the sheet to return to, for sheets opened from another sheet.
+  function openSheet(title, sub, html, wire, parent) {
+    sheet.innerHTML = `<div class="sheet-head"><button class="iconbtn" data-close aria-label="${t('back')}">${icon('back')}</button>
+      <div><h2>${title}</h2>${sub ? `<p>${sub}</p>` : ''}</div></div>${html}`;
+    $('[data-close]', sheet).onclick = () => (parent ? parent() : sheet.close());
+    wire?.(sheet);
+    if (!sheet.open) sheet.showModal();
+    sheet.scrollTop = 0;
+  }
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });
+
   const field = (label, name, value, type = 'text', extra = '') =>
     `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
   const decimal = 'inputmode="decimal" step="any" min="0"';
-  const positive = (v) => { const n = Number(v); if (n > 0) return n; alert(t('badNumber')); return null; };
-
-  // One editor for a day's milk, shared by the rider register and the customer log.
-  function editEntry({ title, date, current, qty, rate, set }) {
-    const q = current && current.qty > 0 ? current.qty : qty;
-    const r = current ? current.rate : rate;
-    openSheet(`<h2>${esc(title)}</h2><p class="muted">${niceDate(date)}</p>
-      <div class="chips">${[0.5, 1, 1.5, 2, 3, 5].map((n) => `<button data-q="${n}">${n}</button>`).join('')}</div>
-      <form>${field(t('litres'), 'qty', q, 'number', decimal)}
-        ${field(t('rate'), 'rate', r, 'number', decimal)}
-        <button class="btn">${t('save')}</button></form>
-      <div class="row"><button class="btn warn" data-none>${t('noMilk')}</button>
-      ${current ? `<button class="btn ghost" data-clear>${t('clear')}</button>` : ''}</div>`, (el) => {
-      const form = $('form', el);
-      const done = (value) => { set(value); save(); sheet.close(); render(); };
-      el.querySelectorAll('[data-q]').forEach((b) => { b.onclick = () => { form.qty.value = b.dataset.q; }; });
-      form.onsubmit = (ev) => {
-        ev.preventDefault();
-        const nq = positive(form.qty.value); const nr = nq && positive(form.rate.value);
-        if (nr) done({ qty: nq, rate: nr });
-      };
-      $('[data-none]', el).onclick = () => done({ qty: 0, rate: r });
-      if (current) $('[data-clear]', el).onclick = () => done(null);
-    });
+  const numField = (label, name, value) => field(label, name, value, 'number', decimal);
+  const dateField = (label, name, value, extra = '') => field(label, name, value, 'date', extra);
+  const seg = (name, options, value) => `<div class="seg" role="group">${options.map((o) =>
+    `<button type="button" data-${name}="${o}" aria-pressed="${o === value}">${t(o)}</button>`).join('')}</div>`;
+  function positive(input) {
+    const n = Number(input.value);
+    if (n > 0) return n;
+    toast(t('badNumber')); input.focus();
+    return null;
   }
+  const f = (form, name) => form.elements.namedItem(name);
 
-  function editDelivery(c, date) {
-    const k = entryKey(c.id, date);
-    editEntry({ title: c.name, date, current: S.entries[k], qty: c.qty, rate: c.rate,
-      set: (v) => { if (v) S.entries[k] = v; else delete S.entries[k]; } });
-  }
-
-  function editCustomer(c) {
-    const x = c || { name: '', phone: '', area: '', qty: 1, rate: 220, freq: 'daily', startDate: today(), active: true };
-    const opt = (v) => `<option value="${v}" ${x.freq === v ? 'selected' : ''}>${t(v)}</option>`;
-    openSheet(`<h2>${t(c ? 'editCustomer' : 'addCustomer')}</h2><form>
-      ${field(t('name'), 'name', x.name, 'text', 'required maxlength="60"')}
-      ${field(t('area'), 'area', x.area, 'text', 'maxlength="80"')}
-      ${field(t('phone'), 'phone', x.phone, 'tel')}
-      ${field(t('usualQty'), 'qty', x.qty, 'number', decimal)}
-      ${field(t('rate'), 'rate', x.rate, 'number', decimal)}
-      <label>${t('freq')}<select name="freq">${opt('daily')}${opt('alternate')}</select></label>
-      ${field(t('startDate'), 'startDate', x.startDate, 'date', 'required')}
-      <label class="check"><input type="checkbox" name="active" ${x.active ? 'checked' : ''}> ${t('active')}</label>
-      <button class="btn">${t('save')}</button></form>`, (el) => {
-      $('form', el).onsubmit = (ev) => {
-        ev.preventDefault();
-        const f = ev.target;
-        const qty = positive(f.qty.value); const rate = qty && positive(f.rate.value);
-        if (!rate || !f.elements.name.value.trim()) return;
-        const rec = { id: x.id || uid(), name: f.elements.name.value.trim(), area: f.area.value.trim(),
-          phone: f.phone.value.trim(), qty, rate, freq: f.freq.value, startDate: f.startDate.value,
-          active: f.active.checked };
-        if (c) Object.assign(c, rec); else S.customers.push(rec);
-        save(); sheet.close(); render();
-      };
-    });
-  }
-
-  /* ---------- bill (used by rider and by customer) ---------- */
-  function billHtml(st, month) {
-    const row = (l, v, cls = '') => `<tr class="${cls}"><td>${l}</td><td>${v}</td></tr>`;
-    return `<table class="bill">
-      ${row(t('daysInMonth'), C.daysInMonth(month))}${row(t('days'), st.days)}${row(t('daysNoMilk'), st.noMilk)}
-      ${row(t('litres'), st.litres)}${row(t('monthAmount'), money(st.amount))}
-      ${row(t('previous'), money(st.previous))}${row(t('paid'), money(st.paid))}
-      ${row(t('due'), money(st.due), 'strong')}</table>`;
-  }
-
-  function paymentsHtml(list) {
-    const rows = list.filter((p) => C.monthOf(p.date) === view.month)
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map((p) => `<li><span>${niceDate(p.date)}</span><b>${money(p.amount)}</b>
-        <button class="link" data-delpay="${p.id}">${t('delete')}</button></li>`).join('');
-    return `${rows ? `<h3>${t('payments')}</h3><ul class="list">${rows}</ul>` : ''}
-      <form class="pay">${field(t('amount'), 'amount', '', 'number', decimal + ' required')}
-      ${field(t('date'), 'date', today(), 'date', `required max="${today()}"`)}
-      <button class="btn">${t('addPayment')}</button></form>`;
-  }
-
-  function wirePayments(el, list, cid, refresh) {
-    $('form.pay', el).onsubmit = (ev) => {
-      ev.preventDefault();
-      const amount = positive(ev.target.amount.value);
-      if (!amount) return;
-      list.push({ id: uid(), cid, date: ev.target.date.value, amount });
-      save(); refresh();
-    };
-    el.querySelectorAll('[data-delpay]').forEach((b) => {
-      b.onclick = () => {
-        if (!confirm(t('confirmDelete'))) return;
-        list.splice(list.findIndex((p) => p.id === b.dataset.delpay), 1);
-        save(); refresh();
-      };
-    });
-  }
-
-  function billText(c, st) {
-    const lines = entriesOf(c.id).filter((e) => C.monthOf(e.date) === view.month)
-      .sort((a, b) => a.date.localeCompare(b.date))
-      .map((e) => `${Number(e.date.slice(8))}: ${e.qty ? e.qty + ' L' : t('noMilk')}`);
-    return [`Dairy Trio - ${c.name}`, niceMonth(view.month), ...lines, '',
-      `${t('litres')}: ${st.litres}`, `${t('monthAmount')}: ${money(st.amount)}`,
-      `${t('previous')}: ${money(st.previous)}`, `${t('paid')}: ${money(st.paid)}`,
-      `${t('due')}: ${money(st.due)}`].join('\n');
-  }
-
-  function customerBill(c) {
-    const st = C.statement(entriesOf(c.id), paymentsOf(c.id), view.month);
-    openSheet(`<h2>${esc(c.name)}</h2><p class="muted">${niceMonth(view.month)}</p>${billHtml(st, view.month)}
-      <a class="btn wa" target="_blank" rel="noopener"
-        href="https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(billText(c, st))}">${t('share')}</a>
-      ${paymentsHtml(paymentsOf(c.id))}`, (el) => {
-      wirePayments(el, S.payments, c.id, () => { customerBill(c); render(); });
-    });
-  }
-
-  /* ---------- navigation bits ---------- */
-  const stepper = (label, id) => `<div class="stepper"><button data-${id}="-1" aria-label="previous">‹</button>
-    <strong>${label}</strong><button data-${id}="1" aria-label="next">›</button></div>`;
+  const stepper = (label, kind, atEnd) => `<div class="stepper">
+    <button class="iconbtn" data-${kind}="-1" aria-label="${t('prev')}">${icon('prev')}</button><strong>${label}</strong>
+    <button class="iconbtn" data-${kind}="1" aria-label="${t('next')}" ${atEnd ? 'disabled' : ''}>${icon('next')}</button></div>`;
+  const dayStepper = () => stepper(view.date === today() ? `${t('today')}, ${niceDate(view.date)}` : niceDate(view.date), 'date', view.date >= today());
+  const monthStepper = () => stepper(niceMonth(view.month), 'month', view.month >= C.monthOf(today()));
   function wireSteppers(el) {
-    el.querySelectorAll('[data-date]').forEach((b) => { b.onclick = () => {
-      const next = C.addDays(view.date, +b.dataset.date);
-      if (next <= today()) { view.date = next; render(); }   // no future entries
-    }; });
-    el.querySelectorAll('[data-month]').forEach((b) => { b.onclick = () => {
-      view.month = C.addMonths(view.month, +b.dataset.month); render();
-    }; });
+    on(el, '[data-date]', (b) => { view.date = C.addDays(view.date, +b.dataset.date); render(); });
+    on(el, '[data-month]', (b) => { view.month = C.addMonths(view.month, +b.dataset.month); render(); });
   }
-  const stat = (label, value, cls = '') => `<div class="stat ${cls}"><small>${label}</small><b>${value}</b></div>`;
+  const lines = (rows) => `<dl class="lines">${rows.map(([l, v, cls]) => `<div class="${cls || ''}"><dt>${l}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 
-  /* ---------- rider screens ---------- */
-  function screenToday(el) {
-    const list = activeCustomers();
-    if (!list.length) { view.tab = 'customers'; return render(); }
-    const d = view.date;
-    const order = [...list].sort((a, b) => C.isDue(b, d) - C.isDue(a, d));
-    const total = list.reduce((s, c) => s + (S.entries[entryKey(c.id, d)]?.qty || 0), 0);
-    el.innerHTML = `${stepper(niceDate(d), 'date')}
-      <div class="stats">${stat(t('given'), C.round2(total) + ' L')}</div>
-      <ul class="list cards">${order.map((c) => {
-        const e = S.entries[entryKey(c.id, d)];
-        const due = C.isDue(c, d);
-        return `<li class="${due || e ? '' : 'faded'}">
-          <button class="who" data-edit="${c.id}"><b>${esc(c.name)}</b>
-            <small>${esc(c.area)}${due ? '' : ' · ' + t('notDue')}</small></button>
-          ${e ? `<button class="mark ${e.qty ? 'yes' : 'no'}" data-edit="${c.id}">${e.qty ? e.qty + ' L' : t('noMilk')}</button>`
-              : `<button class="mark" data-quick="${c.id}">+ ${c.qty} L</button>`}</li>`;
-      }).join('')}</ul>`;
+  // The can shows what is still unaccounted for. A rider reads it like the real one.
+  const can = (level) => {
+    const h = 58 * Math.max(0, Math.min(1, level || 0));
+    return `<svg class="can" viewBox="0 0 70 96" aria-hidden="true"><defs><clipPath id="body"><path d="M12 40q0-8 9-14h28q9 6 9 14v46q0 5-5 5H17q-5 0-5-5z"/></clipPath></defs>
+      <g clip-path="url(#body)"><rect class="steel" width="70" height="96"/><rect class="milk" y="${91 - h}" width="70" height="${h}"/></g>
+      <path class="edge" d="M12 40q0-8 9-14h28q9 6 9 14v46q0 5-5 5H17q-5 0-5-5zM21 26v-8h28v8M17 18h36M24 18q0-10 11-10t11 10M12 52H6v18h6M58 52h6v18h-6"/></svg>`;
+  };
+
+  /* ---------- rider data ---------- */
+  const eKey = (cid, date, shift, milk) => [cid, date, shift, milk].join('|');
+  // Entries grouped by house, read once per change. Without this every house re-reads the
+  // whole register, which made a tap take seconds after a few months of records.
+  const byHouse = () => {
+    if (!grouped) {
+      grouped = new Map();
+      for (const [k, e] of Object.entries(S.entries)) {
+        const [cid, date, shift, milk] = k.split('|');
+        if (!grouped.has(cid)) grouped.set(cid, []);
+        grouped.get(cid).push({ cid, date, shift, milk, ...e });
+      }
+    }
+    return grouped;
+  };
+  const entriesOf = (cid) => byHouse().get(cid) || [];
+  const allEntries = () => [...byHouse().values()].flat();
+  const house = (id) => S.customers.find((c) => c.id === id);
+  const accountOf = (c, month) => C.statement(entriesOf(c.id), S.payments.filter((p) => p.cid === c.id), month);
+  const dayTotal = (cid, date) => {
+    const list = entriesOf(cid).filter((e) => e.date === date);
+    return list.length ? C.round2(sum(list, (e) => e.qty)) : null;
+  };
+
+  /* ---------- entry editor (rider and household) ---------- */
+  const QUICK = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5];
+  const qtyForm = (qty, rate) => `<form><div class="bigqty"><button type="button" class="iconbtn" data-step="-0.5" aria-label="-0.5">−</button>
+      <input name="qty" type="number" ${decimal} value="${num(qty)}" aria-label="${t('litres')}"><span>${t('litres')}</span>
+      <button type="button" class="iconbtn" data-step="0.5" aria-label="+0.5">+</button></div>
+    <div class="chips">${QUICK.map((n) => `<button type="button" data-q="${n}">${n}</button>`).join('')}</div>
+    <div class="two">${numField(t('rate'), 'rate', rate)}${numField(t('byRupees'), 'rupees', '')}</div>
+    <button class="btn">${t('save')}</button></form>`;
+  function wireQty(el, onSave) {
+    const form = $('form', el), qty = f(form, 'qty'), rate = f(form, 'rate'), rupees = f(form, 'rupees');
+    let exact = null;                                  // "Rs 100 of milk" must bill as exactly Rs 100
+    on(el, '[data-q]', (b) => { qty.value = b.dataset.q; exact = null; });
+    on(el, '[data-step]', (b) => { qty.value = Math.max(0, C.round2(Number(qty.value) + Number(b.dataset.step))); exact = null; });
+    qty.addEventListener('input', () => { exact = null; });
+    const fromRupees = () => { if (rupees.value > 0 && rate.value > 0) { exact = rupees.value / rate.value; qty.value = C.round2(exact); } };
+    rupees.addEventListener('input', fromRupees);
+    rate.addEventListener('input', fromRupees);
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      const q = positive(qty), r = q && positive(rate);
+      if (r) onSave({ qty: exact ?? q, rate: r });
+    };
+  }
+
+  function editDelivery(c, date, shift, milk) {
+    const plan = c.plan.find((p) => p.shift === shift && p.milk === milk)
+      || c.plan.find((p) => p.milk === milk) || { ...c.plan[0], qty: 1 };
+    const k = eKey(c.id, date, shift, milk), cur = S.entries[k];
+    openSheet(esc(c.name), niceDate(date), `${seg('shift', C.SHIFTS, shift)}${seg('milk', C.MILKS, milk)}
+      ${qtyForm(cur?.qty > 0 ? cur.qty : plan.qty, cur ? cur.rate : plan.rate)}
+      <div class="two"><button class="btn line danger" data-none>${t('noMilk')}</button>
+      ${cur ? `<button class="btn line" data-erase>${t('erase')}</button>` : ''}</div>`, (el) => {
+      const set = (v) => { sheet.close(); change(`${c.name}: ${v ? (v.qty ? num(v.qty) + ' ' + t('L') : t('noMilk')) : t('deleted')}`,
+        () => { if (v) S.entries[k] = v; else delete S.entries[k]; }); };
+      wireQty(el, set);
+      on(el, '[data-shift]', (b) => editDelivery(c, date, b.dataset.shift, milk));
+      on(el, '[data-milk]', (b) => editDelivery(c, date, shift, b.dataset.milk));
+      on(el, '[data-none]', () => set({ qty: 0, rate: cur?.rate || plan.rate }));
+      on(el, '[data-erase]', () => set(null));
+    });
+  }
+
+  /* ---------- rider: round ---------- */
+  function roundStops() {
+    const { date, shift } = view;
+    return S.customers.filter((c) => c.active).flatMap((c) => {
+      const milks = new Set(c.plan.filter((p) => p.shift === shift).map((p) => p.milk));
+      // Extra milk outside the usual plan still belongs on the round once marked.
+      entriesOf(c.id).forEach((e) => { if (e.date === date && e.shift === shift) milks.add(e.milk); });
+      if (!milks.size) return [];
+      const marks = [...milks].map((milk) => ({ milk, entry: S.entries[eKey(c.id, date, shift, milk)],
+        plan: c.plan.find((p) => p.shift === shift && p.milk === milk) }));
+      const due = C.isDue(c, date);
+      return [{ c, marks, due, open: due && marks.some((m) => m.plan && !m.entry) }];
+    });
+  }
+  function screenRound(el) {
+    if (!S.customers.length) return emptyHouses(el);
+    const { date, shift } = view;
+    const stops = roundStops();
+    const loads = S.loads.filter((l) => l.date === date && l.shift === shift);
+    const loaded = sum(loads, (l) => l.qty);
+    const given = sum(allEntries().filter((e) => e.date === date && e.shift === shift), (e) => e.qty);
+    const open = stops.filter((s) => s.open);
+    const q = view.q.trim().toLowerCase();
+    const shown = stops.filter((s) => (!view.left || s.open) && (!q || (s.c.name + ' ' + s.c.area).toLowerCase().includes(q)));
+    el.innerHTML = `${dayStepper()}${seg('shift', C.SHIFTS, shift)}
+      <section class="canbox">${can(loaded ? (loaded - given) / loaded : 0)}
+        <div>${lines([[t('loaded'), lit(loaded)], [t('given'), lit(given)], [t('inCan'), lit(loaded - given), loaded - given < 0 && loaded ? 'strong danger' : 'strong']])}
+        <button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button></div></section>
+      ${loaded && given > loaded ? `<p class="note danger">${t('overCan')}</p>` : ''}
+      <div class="tools"><input type="search" placeholder="${t('search')}" aria-label="${t('search')}" value="${esc(view.q)}">
+        <button class="toggle" data-left aria-pressed="${view.left}">${t('remaining')} <b>${open.length}</b></button></div>
+      <ol class="page">${shown.map((s) => `<li class="${s.due || s.marks.some((m) => m.entry) ? '' : 'faded'}">
+        <span class="no">${S.customers.indexOf(s.c) + 1}</span>
+        <button class="who" data-open="${s.c.id}"><b>${esc(s.c.name)}</b><small>${esc(s.c.area)}</small></button>
+        <span class="marks">${s.marks.map((m) => {
+          const id = `data-c="${s.c.id}" data-m="${m.milk}"`;
+          const kind = m.milk === 'mix' ? '' : `<small>${t(m.milk)}</small>`;
+          if (m.entry) return `<button class="mark ${m.entry.qty ? 'yes' : 'no'}" data-edit ${id}>${m.entry.qty ? lit(m.entry.qty) : t('noMilk')}${kind}</button>`;
+          if (!s.due) return `<button class="mark off" data-edit ${id}>${t(C.isAway(s.c, date) ? 'away' : 'notToday')}</button>`;
+          return `<button class="mark" data-give ${id}>${lit(m.plan.qty)}${kind}</button>`;
+        }).join('')}</span></li>`).join('')}</ol>
+      ${shown.length ? '' : `<p class="empty">${t(!stops.length ? 'noHouseShift' : q ? 'noMatch' : 'roundDone')}</p>`}
+      ${open.length ? `<button class="btn line" data-rest>${t('markRest')} (${open.length})</button>`
+        : stops.length && !view.left ? `<p class="note ok">${t('roundDone')}</p>` : ''}`;
     wireSteppers(el);
-    const find = (id) => S.customers.find((c) => c.id === id);
-    el.querySelectorAll('[data-quick]').forEach((b) => { b.onclick = () => {
-      const c = find(b.dataset.quick);
-      S.entries[entryKey(c.id, d)] = { qty: c.qty, rate: c.rate };
-      save(); render();
-    }; });
-    el.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editDelivery(find(b.dataset.edit), d); });
+    on(el, '[data-shift]', (b) => { view.shift = b.dataset.shift; render(); });
+    on(el, '[data-left]', () => { view.left = !view.left; render(); });
+    on(el, '[type=search]', (i) => {
+      view.q = i.value; render();
+      const n = $('[type=search]', el); n.focus(); n.setSelectionRange(n.value.length, n.value.length);
+    }, 'input');
+    const give = (c, p) => { S.entries[eKey(c.id, date, shift, p.milk)] = { qty: p.qty, rate: p.rate }; };
+    on(el, '[data-give]', (b) => {
+      const c = house(b.dataset.c), p = c.plan.find((x) => x.shift === shift && x.milk === b.dataset.m);
+      change(`${c.name}: ${num(p.qty)} ${t('L')}`, () => give(c, p));
+    });
+    on(el, '[data-rest]', () => change(`${open.length} ${t('marked')}`,
+      () => open.forEach((s) => s.marks.forEach((m) => { if (m.plan && !m.entry) give(s.c, m.plan); }))));
+    on(el, '[data-edit]', (b) => editDelivery(house(b.dataset.c), date, shift, b.dataset.m));
+    on(el, '[data-open]', (b) => { const s = stops.find((x) => x.c.id === b.dataset.open); editDelivery(s.c, date, shift, s.marks[0].milk); });
+    on(el, '[data-load]', () => editLoads());
   }
 
-  // Excel/paper style: one row per house, one column per day of the month.
+  function editLoads() {
+    const { date, shift } = view;
+    const loads = S.loads.filter((l) => l.date === date && l.shift === shift);
+    const last = S.loads.filter((l) => !l.own).pop();
+    openSheet(t('addLoad'), `${niceDate(date)}, ${t(shift)}`, `${recordList(loads.map((l) => ({ id: l.id, label: esc(l.own ? farmTitle() : l.farm), value: `${lit(l.qty)} ${money(l.qty * l.rate)}` })))}
+      ${linked() ? `<button class="btn" data-own>${t('fromMyFarm')}</button><h3>${t('otherFarms')}</h3>` : ''}
+      <form>${nameField(t('farmName'), S.loads.filter((l) => !l.own).map((l) => l.farm), last?.farm)}
+      <div class="two">${numField(t('litres'), 'qty', '')}${numField(t('rate'), 'rate', last?.rate || '')}</div>
+      <button class="btn">${t('save')}</button></form>`, (el) => {
+      on(el, 'form', (form, e) => {
+        e.preventDefault();
+        const farm = nameOf(form), qty = farm && positive(f(form, 'qty')), rate = qty && positive(f(form, 'rate'));
+        if (!rate) return;
+        sheet.close(); change(t('saved'), () => S.loads.push({ id: uid(), date, shift, farm, qty, rate }));
+      }, 'submit');
+      on(el, '[data-own]', () => ownMilk(date, shift));
+      wireDelete(el, () => S.loads, editLoads);
+    });
+  }
+
+  /* ---------- farm and round under one person ---------- */
+  const roles = () => (demo ? ['farm', 'delivery', 'me'] : person?.roles || []);
+  const linked = () => roles().includes('farm') && roles().includes('delivery');
+  const farmTitle = () => S.farm.name || t('myFarm');
+  function ownMilk(date, shift) {
+    const before = [...S.loads].reverse().find((l) => l.own) || S.loads[S.loads.length - 1];
+    openSheet(`${esc(farmTitle())} → ${t('myRound')}`.replace('→', S.lang === 'ur' ? '←' : '→'), niceDate(date), `${seg('shift', C.SHIFTS, shift)}
+      ${lines([[t('farmHas'), lit(C.farmDay(S.farm.days[date]).left)]])}<form><div class="two">${numField(t('litres'), 'qty', '')}${numField(t('ownRate'), 'rate', before?.rate || '')}</div>
+      <p class="note">${t('ownHint')}</p><button class="btn">${t('save')}</button></form>`, (el) => {
+      on(el, '[data-shift]', (b) => ownMilk(date, b.dataset.shift));
+      on(el, 'form', (form, e) => {
+        e.preventDefault();
+        const qty = positive(f(form, 'qty')), rate = qty && positive(f(form, 'rate'));
+        if (rate) { sheet.close(); change(t('saved'), () => C.sendOwn(S, { id: uid(), date, shift, qty, rate })); }
+      }, 'submit');
+    });
+  }
+  function screenBoth(el) {
+    const b = C.business(S, view.month);
+    el.innerHTML = `${monthStepper()}<div class="headline"><span>${t('totalProfit')}</span><strong class="${b.profit < 0 ? 'danger' : ''}">${money(b.profit)}</strong></div>
+      <h3>${t('moneyPath')}</h3>${lines([[t('toHouses'), money(b.houses)], [t('otherRiders'), money(b.riders)], [t('otherFarms'), money(-b.bought)],
+        [t('farmCosts'), money(-b.farmCosts)], [t('roundCosts'), money(-b.roundCosts)], [t('totalProfit'), money(b.profit), 'strong']])}
+      <h3>${t('milkPath')}</h3>${lines([[t('produced'), lit(b.produced)], [t('myRound'), lit(b.sent)], [t('otherRiders'), lit(b.soldRiders)], [t('used'), lit(b.used)],
+        [t('left'), lit(b.produced - b.sent - b.soldRiders - b.used), 'strong'], [t('otherFarms'), lit(b.boughtLitres)], [t('toHouses'), lit(b.delivered), 'strong']])}
+      <button class="btn" data-own>${t('toMyRound')}</button>`;
+    wireSteppers(el);
+    on(el, '[data-own]', () => ownMilk(today(), view.shift));
+  }
+
+  // Shared by loads, sales, payments and costs.
+  const recordList = (rows) => (rows.length ? `<ul class="records">${rows.map((r) => `<li><span>${r.label}</span><b>${r.value}</b>
+    <button class="textbtn danger" data-del="${esc(r.id)}">${t('delete')}</button></li>`).join('')}</ul>` : '');
+  const wireDelete = (el, list, refresh) => on(el, '[data-del]', (b) => change(t('deleted'),
+    () => { const l = list(); l.splice(l.findIndex((x) => x.id === b.dataset.del), 1); C.removeOwn(S, b.dataset.del); }, refresh));
+  const nameField = (label, names, value = '') => `${field(label, 'who', value, 'text', 'list="names" maxlength="60" autocomplete="off"')}
+    <datalist id="names">${[...new Set(names)].map((n) => `<option value="${esc(n)}">`).join('')}</datalist>`;
+  function nameOf(form) {
+    const i = f(form, 'who');
+    if (i.value.trim()) return i.value.trim();
+    toast(t('needName')); i.focus(); return '';
+  }
+
+  /* ---------- rider: register ---------- */
+  // Paper layout: one row per house, one column per day of the month.
   function screenRegister(el) {
-    const dates = C.monthDates(view.month);
-    const now = today();
-    // Stopped customers stay visible in months where they have records.
-    const rows = S.customers.filter((c) => c.active || entriesOf(c.id).some((e) => C.monthOf(e.date) === view.month));
-    el.innerHTML = `${stepper(niceMonth(view.month), 'month')}
-      <div class="grid"><table><thead><tr><th>${t('name')}</th>
-        ${dates.map((k) => `<th class="${k === now ? 'now' : ''}">${Number(k.slice(8))}</th>`).join('')}
-        <th>${t('litres')}</th><th>${t('rs')}</th></tr></thead><tbody>
-      ${rows.map((c) => {
-        const st = C.statement(entriesOf(c.id), [], view.month);
-        return `<tr><th><button class="link" data-bill="${c.id}">${esc(c.name)}</button></th>
-          ${dates.map((k) => {
-            const e = S.entries[entryKey(c.id, k)];
-            return `<td class="${k === now ? 'now' : ''} ${e && !e.qty ? 'no' : ''}" ${k <= now ? `data-cell="${c.id}|${k}"` : ''}>${e ? e.qty || '✕' : ''}</td>`;
-          }).join('')}<td class="sum">${st.litres}</td><td class="sum">${st.amount.toLocaleString('en-PK')}</td></tr>`;
-      }).join('')}</tbody></table></div>
-      <button class="btn ghost" data-csv>${t('exportCsv')}</button>`;
+    if (!S.customers.length) return emptyHouses(el);
+    const dates = C.monthDates(view.month), now = today();
+    const cells = {};
+    allEntries().forEach((e) => { if (C.monthOf(e.date) === view.month) { const k = e.cid + '|' + e.date; cells[k] = C.round2((cells[k] || 0) + e.qty); } });
+    // Stopped houses stay visible in months where they have records.
+    const rows = S.customers.filter((c) => c.active || dates.some((k) => cells[c.id + '|' + k] !== undefined));
+    const st = Object.fromEntries(rows.map((c) => [c.id, C.statement(entriesOf(c.id), [], view.month)]));
+    el.innerHTML = `${monthStepper()}<div class="grid" tabindex="0"><table><thead><tr><th>${t('name')}</th>
+      ${dates.map((k) => `<th class="${k === now ? 'now' : ''}">${Number(k.slice(8))}<small>${weekday(k)}</small></th>`).join('')}
+      <th>${t('litres')}</th><th>${t('rs')}</th></tr></thead><tbody>
+      ${rows.map((c) => `<tr><th><button data-acc="${c.id}">${esc(c.name)}</button></th>${dates.map((k) => {
+        const v = cells[c.id + '|' + k], due = k <= now && c.active && C.isDue(c, k);
+        return `<td class="${k === now ? 'now' : ''} ${v === 0 ? 'no' : ''}">${k > now ? '' : `<button data-cell="${c.id}|${k}" aria-label="${esc(c.name)} ${Number(k.slice(8))}">${v === undefined ? (due ? '<i class="gap"></i>' : '') : v || '✕'}</button>`}</td>`;
+      }).join('')}<td class="sum">${num(st[c.id].litres)}</td><td class="sum">${num(st[c.id].amount)}</td></tr>`).join('')}
+      </tbody><tfoot><tr><th>${t('total')}</th>${dates.map((k) => `<td>${k > now ? '' : num(sum(rows, (c) => cells[c.id + '|' + k] || 0))}</td>`).join('')}
+      <td class="sum">${num(sum(rows, (c) => st[c.id].litres))}</td><td class="sum">${num(sum(rows, (c) => st[c.id].amount))}</td></tr></tfoot></table></div>
+      <button class="btn line" data-csv>${t('exportCsv')}</button>`;
     wireSteppers(el);
-    const find = (id) => S.customers.find((c) => c.id === id);
-    el.querySelectorAll('[data-cell]').forEach((td) => { td.onclick = () => {
-      const [cid, date] = td.dataset.cell.split('|');
-      editDelivery(find(cid), date);
-    }; });
-    el.querySelectorAll('[data-bill]').forEach((b) => { b.onclick = () => customerBill(find(b.dataset.bill)); });
-    $('[data-csv]', el).onclick = () => {
-      const head = ['Name', ...dates.map((k) => Number(k.slice(8))), 'Litres', 'Amount'];
-      const body = rows.map((c) => {
-        const st = C.statement(entriesOf(c.id), [], view.month);
-        return [c.name, ...dates.map((k) => S.entries[entryKey(c.id, k)]?.qty ?? ''), st.litres, st.amount];
-      });
+    on(el, '[data-cell]', (b) => {
+      const [cid, date] = b.dataset.cell.split('|'), c = house(cid);
+      const e = entriesOf(cid).find((x) => x.date === date) || c.plan[0];
+      editDelivery(c, date, e.shift, e.milk);
+    });
+    on(el, '[data-acc]', (b) => houseAccount(house(b.dataset.acc)));
+    on(el, '[data-csv]', () => {
+      const head = ['Name', 'Address', ...dates.map((k) => Number(k.slice(8))), 'Litres', 'Amount'];
+      const body = rows.map((c) => [c.name, c.area, ...dates.map((k) => cells[c.id + '|' + k] ?? ''), st[c.id].litres, st[c.id].amount]);
       // The leading BOM makes Excel read Urdu names correctly.
-      download(`dairy-register-${view.month}.csv`, '\ufeff' + [head, ...body].map((r) => r.map(C.csvCell).join(',')).join('\r\n'), 'text/csv');
-    };
+      download(`dairy-register-${view.month}.csv`, new Blob(['\ufeff' + [head, ...body].map((r) => r.map(C.csvCell).join(',')).join('\r\n')], { type: 'text/csv' }));
+    });
   }
 
-  function screenCustomers(el) {
-    el.innerHTML = `<button class="btn" data-add>+ ${t('addCustomer')}</button>
-      ${S.customers.length ? '' : `<p class="muted center">${t('noCustomers')}</p>`}
-      <ul class="list cards">${S.customers.map((c) => `<li class="${c.active ? '' : 'faded'}">
-        <button class="who" data-id="${c.id}"><b>${esc(c.name)}</b>
-        <small>${esc(c.area)} · ${c.qty} L · ${t(c.freq)} · ${money(c.rate)}</small></button></li>`).join('')}</ul>`;
-    $('[data-add]', el).onclick = () => editCustomer();
-    el.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => editCustomer(S.customers.find((c) => c.id === b.dataset.id)); });
+  /* ---------- accounts and bills ---------- */
+  const billRows = (st, month) => [[t('daysInMonth'), C.daysInMonth(month)], [t('daysMilk'), st.days], [t('daysNo'), st.noMilk],
+    [t('litres'), num(st.litres)], [t('thisMonth'), money(st.amount)], [t('previous'), money(st.previous)],
+    [t('paid'), money(st.paid)], [t('due'), money(st.due), 'strong']];
+  const balance = (n) => (Math.abs(n) < 0.5 ? `<span class="okc">${t('clear')}</span>`
+    : n < 0 ? `<span class="okc">${money(-n)} ${t('advance')}</span>` : money(n));
+
+  const payForm = (due) => `<form class="pay"><div class="two">${numField(t('amount'), 'amount', due > 0 ? C.round2(due) : '')}${dateField(t('date'), 'date', today(), `required max="${today()}"`)}</div>
+    <button class="btn line">${t('addPayment')}</button></form>`;
+  function wirePay(el, list, extra, refresh) {
+    on(el, 'form.pay', (form, e) => {
+      e.preventDefault();
+      const amount = positive(f(form, 'amount'));
+      if (amount) change(t('saved'), () => list().push({ id: uid(), date: f(form, 'date').value, amount, ...extra }), refresh);
+    }, 'submit');
+    wireDelete(el, list, refresh);
   }
+  const payRecords = (list) => {
+    const rows = inMonth(list).sort((a, b) => a.date.localeCompare(b.date)).map((p) => ({ id: p.id, label: niceDate(p.date), value: money(p.amount) }));
+    return `<h3>${t('payments')}</h3>${recordList(rows)}`;
+  };
 
-  /* ---------- farm screens ---------- */
-  const emptyDay = () => ({ buffalo: 0, cow: 0, goat: 0, home: 0, calves: 0, waste: 0, sales: [] });
-
-  function screenFarmDay(el) {
-    const day = S.farm[view.date] || emptyDay();
-    const sum = C.farmDay(day);
-    const inputs = (keys) => keys.map((k) => field(t(k), k, day[k] || '', 'number', decimal)).join('');
-    const commit = () => { S.farm[view.date] = day; save(); render(); };
-    el.innerHTML = `${stepper(niceDate(view.date), 'date')}
-      <div class="stats">${stat(t('produced'), sum.produced)}${stat(t('sold'), sum.sold)}
-        ${stat(t('left'), sum.left, sum.left < 0 ? 'bad' : '')}</div>
-      ${sum.left < 0 ? `<p class="alert">${t('overOut')}</p>` : ''}
-      <h3>${t('produced')} (${t('litres')})</h3><div class="cols">${inputs(['buffalo', 'cow', 'goat'])}</div>
-      <h3>${t('soldTo')}</h3>
-      <ul class="list">${day.sales.map((s, i) => `<li><span>${esc(s.name)}</span><b>${s.qty} L · ${money(s.qty * s.rate)}</b>
-        <button class="link" data-del="${i}">${t('delete')}</button></li>`).join('')}</ul>
-      <button class="btn ghost" data-sale>+ ${t('addSale')}</button>
-      <h3>${t('notSold')} (${t('litres')})</h3><div class="cols">${inputs(['home', 'calves', 'waste'])}</div>`;
-    wireSteppers(el);
-    el.querySelectorAll('.cols input').forEach((i) => { i.onchange = () => {
-      day[i.name] = Math.max(0, Number(i.value) || 0);
-      S.farm[view.date] = day; save();
-      // Redraw after the tap that moved focus has landed, so it is not lost.
-      setTimeout(() => {
-        const next = document.activeElement?.name;
-        render();
-        if (next) $(`#main input[name="${next}"]`)?.focus();
-      }, 150);
-    }; });
-    el.querySelectorAll('[data-del]').forEach((b) => { b.onclick = () => {
-      if (confirm(t('confirmDelete'))) { day.sales.splice(+b.dataset.del, 1); commit(); }
-    }; });
-    $('[data-sale]', el).onclick = () => {
-      const all = Object.keys(S.farm).sort().flatMap((k) => S.farm[k].sales);
-      const last = all[all.length - 1];
-      const names = [...new Set(all.map((s) => s.name))];
-      openSheet(`<h2>${t('addSale')}</h2><form>
-        ${field(t('buyer'), 'buyer', '', 'text', 'required list="buyers" maxlength="60"')}
-        <datalist id="buyers">${names.map((n) => `<option value="${esc(n)}">`).join('')}</datalist>
-        ${field(t('litres'), 'qty', '', 'number', decimal + ' required')}
-        ${field(t('rate'), 'rate', last?.rate || 180, 'number', decimal + ' required')}
-        <button class="btn">${t('save')}</button></form>`, (s) => {
-        $('form', s).onsubmit = (ev) => {
-          ev.preventDefault();
-          const f = ev.target;
-          const qty = positive(f.qty.value); const rate = qty && positive(f.rate.value);
-          if (!rate || !f.buyer.value.trim()) return;
-          day.sales.push({ id: uid(), name: f.buyer.value.trim(), qty, rate });
-          sheet.close(); commit();
-        };
+  function houseAccount(c0) {
+    const c = house(c0.id);
+    if (!c) return;                                       // an undo may have removed the house
+    const month = view.month, st = accountOf(c, month);
+    const days = {};
+    entriesOf(c.id).forEach((e) => { if (C.monthOf(e.date) === month) { const d = Number(e.date.slice(8)); days[d] = C.round2((days[d] || 0) + e.qty); } });
+    const link = `${location.href.split('#')[0]}#b=${C.encodeBill({ from: S.name, to: c.name, month, days, amount: st.amount, previous: st.previous, paid: st.paid, due: st.due })}`;
+    const message = [c.name, niceMonth(month), `${t('daysMilk')}: ${st.days}`, `${t('litres')}: ${num(st.litres)}`, `${t('thisMonth')}: ${moneyText(st.amount)}`,
+      `${t('previous')}: ${moneyText(st.previous)}`, `${t('paid')}: ${moneyText(st.paid)}`, `*${t('due')}: ${moneyText(st.due)}*`, '', t('checkLink'), link].join('\n');
+    openSheet(esc(c.name), niceMonth(month), `${lines(billRows(st, month))}
+      <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(message)}">${t('sendBill')}</a>
+      <button class="btn line" data-img>${t('billImage')}</button>
+      ${payRecords(S.payments.filter((p) => p.cid === c.id))}${payForm(st.due)}`, (el) => {
+      wirePay(el, () => S.payments, { cid: c.id }, () => houseAccount(c));
+      on(el, '[data-img]', async () => {
+        const plain = billRows(st, month).slice(1, -1).map(([l, v]) => [l, String(v).replace(/<[^>]+>/g, '')]);
+        // Canvas does not wait for web fonts by itself.
+        await Promise.all(['700 40px "Anek Latin"', '500 40px "Noto Nastaliq Urdu"'].map((x) => document.fonts.load(x, 'aا'))).catch(() => {});
+        const blob = await drawBill({ C, t, rtl: S.lang === 'ur', title: c.name, from: S.name, month, monthName: niceMonth(month), days, rows: plain, due: moneyText(st.due) });
+        const file = new File([blob], `milk-bill-${month}.png`, { type: 'image/png' });
+        if (navigator.canShare?.({ files: [file] })) navigator.share({ files: [file] }).catch(() => {});
+        else download(file.name, blob);
       });
+    });
+  }
+
+  // One ledger for people known by name: farms a rider buys from, riders a farm sells to.
+  function nameAccounts(items, paid) {
+    const names = [...new Set([...items, ...paid].map((x) => x.name))];
+    return names.map((name) => ({ name, items: items.filter((x) => x.name === name), paid: paid.filter((x) => x.name === name) }))
+      .map((a) => ({ ...a, st: C.statement(a.items, a.paid, view.month) })).sort((a, b) => b.st.due - a.st.due);
+  }
+  function nameAccount(name, items, paid) {
+    const st = C.statement(items().filter((x) => x.name === name), paid().filter((x) => x.name === name), view.month);
+    openSheet(esc(name), niceMonth(view.month), `${lines(billRows(st, view.month).filter((_, i) => i !== 0 && i !== 2))}
+      ${payRecords(paid().filter((p) => p.name === name))}${payForm(st.due)}`,
+    (el) => wirePay(el, paid, { name }, () => nameAccount(name, items, paid)));
+  }
+  const accountList = (rows) => `<ul class="page plain">${rows.map((r) => `<li><button class="who" ${r.attr}><b>${esc(r.name)}</b><small>${r.sub || ''}</small></button>
+    <button class="balance" ${r.attr}>${balance(r.due)}</button></li>`).join('')}</ul>`;
+
+  const loadItems = () => S.loads.filter((l) => !l.own).map((l) => ({ ...l, name: l.farm }));
+  function screenKhata(el) {
+    const houses = S.customers.map((c) => ({ c, st: accountOf(c, view.month) }))
+      .filter((x) => x.c.active || Math.abs(x.st.due) >= 0.5).sort((a, b) => b.st.due - a.st.due);
+    const farms = nameAccounts(loadItems(), S.farmPaid);
+    const sales = sum(houses, (x) => x.st.amount), bought = sum(inMonth(S.loads), (l) => l.qty * l.rate), costs = sum(inMonth(S.costs), (x) => x.amount);
+    el.innerHTML = `${monthStepper()}
+      <div class="headline"><span>${t('toCollect')}</span><strong>${money(sum(houses, (x) => Math.max(0, x.st.due)))}</strong></div>
+      ${houses.length ? accountList(houses.map((x) => ({ attr: `data-acc="${x.c.id}"`, name: x.c.name, sub: esc(x.c.area), due: x.st.due }))) : `<p class="empty">${t('noHouses')}</p>`}
+      ${farms.length ? `<h3>${t('iOwe')}</h3>${accountList(farms.map((x) => ({ attr: `data-farm="${esc(x.name)}"`, name: x.name, sub: lit(x.st.litres), due: x.st.due })))}` : ''}
+      <h3>${t('thisMonth')}</h3>${lines([[t('sales'), money(sales)], [t('bought'), money(-bought)], [t('costs'), money(-costs)], [t('leftOver'), money(sales - bought - costs), 'strong']])}
+      <button class="btn line" data-cost>${t('addCost')}</button>`;
+    wireSteppers(el);
+    on(el, '[data-acc]', (b) => houseAccount(house(b.dataset.acc)));
+    on(el, '[data-farm]', (b) => nameAccount(b.dataset.farm, loadItems, () => S.farmPaid));
+    on(el, '[data-cost]', () => costSheet(() => S.costs, ['petrol', 'repair', 'other']));
+  }
+
+  const costRows = (list) => recordList(inMonth(list).sort((a, b) => b.date.localeCompare(a.date))
+    .map((x) => ({ id: x.id, label: `${esc(t(x.cat))}<small>${niceDate(x.date)}</small>`, value: money(x.amount) })));
+  function costSheet(list, cats, cat = cats[0], keep = {}) {
+    openSheet(t('addCost'), niceMonth(view.month), `${seg('cat', cats, cat)}<form>
+      <div class="two">${numField(t('amount'), 'amount', keep.amount || '')}${dateField(t('date'), 'date', keep.date || today(), `required max="${today()}"`)}</div>
+      <button class="btn">${t('save')}</button></form>${costRows(list())}`, (el) => {
+      const form = $('form', el);
+      on(el, '[data-cat]', (b) => costSheet(list, cats, b.dataset.cat, { amount: f(form, 'amount').value, date: f(form, 'date').value }));
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const amount = positive(f(form, 'amount'));
+        if (!amount) return;
+        sheet.close(); change(t('saved'), () => list().push({ id: uid(), date: f(form, 'date').value, cat, amount }));
+      };
+      wireDelete(el, list, () => costSheet(list, cats, cat));
+    });
+  }
+
+  /* ---------- rider: houses ---------- */
+  function emptyHouses(el) {
+    el.innerHTML = `<div class="start">${can(0.6)}<p>${t('noHouses')}</p><button class="btn" data-add>${t('addHouse')}</button></div>`;
+    on(el, '[data-add]', () => editHouse());
+  }
+  function screenHouses(el) {
+    if (!S.customers.length) return emptyHouses(el);
+    el.innerHTML = `<button class="btn" data-add>${t('addHouse')}</button><p class="note">${t('orderHint')}</p>
+      <ol class="page">${S.customers.map((c, i) => `<li class="${c.active ? '' : 'faded'}"><span class="no">${i + 1}</span>
+        <button class="who" data-id="${c.id}"><b>${esc(c.name)}</b><small>${esc(c.area)}</small>
+        <small>${c.active ? c.plan.map((p) => `${t(p.shift)}: ${lit(p.qty)}${p.milk === 'mix' ? '' : ' ' + t(p.milk)}`).join(', ') : t('stop')}${C.isAway(c, today()) ? `, ${t('away')}` : ''}</small></button>
+        <span class="move"><button class="iconbtn" data-move="${i},-1" aria-label="${t('moveUp')}" ${i ? '' : 'disabled'}>${icon('up')}</button>
+        <button class="iconbtn" data-move="${i},1" aria-label="${t('moveDown')}" ${i < S.customers.length - 1 ? '' : 'disabled'}>${icon('down')}</button></span></li>`).join('')}</ol>`;
+    on(el, '[data-add]', () => editHouse());
+    on(el, '[data-id]', (b) => editHouse(house(b.dataset.id)));
+    on(el, '[data-move]', (b) => {
+      const [i, d] = b.dataset.move.split(',').map(Number), l = S.customers;
+      [l[i], l[i + d]] = [l[i + d], l[i]]; save(); render();
+    });
+  }
+  function editHouse(c) {
+    const lastPlan = S.customers[S.customers.length - 1]?.plan[0];
+    const x = c || { name: '', phone: '', area: '', freq: 'daily', startDate: today(), active: true, awayFrom: '', awayTo: '',
+      plan: [{ milk: 'buffalo', shift: 'am', qty: 1, rate: lastPlan?.rate || 220 }] };
+    const sel = (name, list, v) => `<select name="${name}" aria-label="${name}">${list.map((o) => `<option value="${o}" ${o === v ? 'selected' : ''}>${t(o)}</option>`).join('')}</select>`;
+    const planRow = (p) => `<div class="plan">${sel('milk', C.MILKS, p.milk)}${sel('shift', C.SHIFTS, p.shift)}
+      <label>${t('litres')}<input name="qty" type="number" ${decimal} value="${p.qty}"></label><label>${t('rate')}<input name="rate" type="number" ${decimal} value="${p.rate}"></label>
+      <button type="button" class="iconbtn" data-rm aria-label="${t('delete')}">${icon('x')}</button></div>`;
+    openSheet(t(c ? 'editHouse' : 'addHouse'), '', `<form>${field(t('name'), 'name', x.name, 'text', 'maxlength="60" autocomplete="off"')}
+      ${field(t('area'), 'area', x.area, 'text', 'maxlength="80" autocomplete="off"')}${field(t('phone'), 'phone', x.phone, 'tel', 'maxlength="20" autocomplete="off"')}
+      <h3>${t('usual')}</h3><div id="plans">${x.plan.map(planRow).join('')}</div><button type="button" class="textbtn" data-more>${icon('plus')}${t('addMilk')}</button>
+      <div class="two"><label>${t('freq')}${sel('freq', ['daily', 'alternate'], x.freq)}</label>${dateField(t('startDate'), 'startDate', x.startDate, 'required')}</div>
+      <h3>${t('awayTitle')}</h3><div class="two">${dateField(t('from'), 'awayFrom', x.awayFrom)}${dateField(t('to'), 'awayTo', x.awayTo)}</div>
+      ${c ? `<label class="check"><input type="checkbox" name="stopped" ${x.active ? '' : 'checked'}> ${t('stop')}</label>` : ''}
+      <button class="btn">${t('save')}</button></form>`, (el) => {
+      const form = $('form', el), plans = $('#plans', el);
+      plans.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b && plans.children.length > 1) b.parentNode.remove(); });
+      on(el, '[data-more]', () => { if (plans.children.length < 6) plans.insertAdjacentHTML('beforeend', planRow({ milk: 'cow', shift: 'am', qty: 1, rate: x.plan[0].rate })); });
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const name = f(form, 'name');
+        if (!name.value.trim()) { toast(t('needName')); name.focus(); return; }
+        const plan = new Map();                                  // same milk + shift twice: the later row wins
+        for (const row of plans.children) {
+          const g = (n) => $(`[name=${n}]`, row);
+          const qty = positive(g('qty')), rate = qty && positive(g('rate'));
+          if (!rate) return;
+          plan.set(g('shift').value + g('milk').value, { milk: g('milk').value, shift: g('shift').value, qty, rate });
+        }
+        const awayFrom = f(form, 'awayFrom').value, awayTo = f(form, 'awayTo').value;
+        if (awayFrom && awayTo && awayTo < awayFrom) { toast(t('badDates')); return; }
+        const rec = { id: x.id || uid(), name: name.value.trim(), area: f(form, 'area').value.trim(), phone: f(form, 'phone').value.trim(),
+          plan: [...plan.values()], freq: f(form, 'freq').value, startDate: f(form, 'startDate').value, active: !f(form, 'stopped')?.checked, awayFrom, awayTo };
+        sheet.close();
+        change(t('saved'), () => { if (c) Object.assign(house(c.id), rec); else S.customers.push(rec); });
+      };
+    });
+  }
+
+  /* ---------- farm ---------- */
+  const farmDayOf = (k) => S.farm.days[k] || C.emptyDay();
+  const farmSales = () => Object.entries(S.farm.days).flatMap(([date, d]) => d.sales.filter((s) => !s.own).map((s) => ({ ...s, date })));
+
+  function screenMilking(el) {
+    const day = farmDayOf(view.date);
+    const box = (path, label, v) => `<input data-path="${path}" type="number" ${decimal} value="${v || ''}" placeholder="0" aria-label="${label}">`;
+    el.innerHTML = `${dayStepper()}<section class="canbox" id="gauge"></section><div id="warn"></div>
+      <table class="entry"><thead><tr><th></th><th>${t('am')}</th><th>${t('pm')}</th></tr></thead><tbody>
+      ${C.ANIMALS.map((a) => `<tr><th>${t(a)}</th>${C.SHIFTS.map((s) => `<td>${box(`${s}.${a}`, `${t(a)} ${t(s)}`, day[s][a])}</td>`).join('')}</tr>`).join('')}</tbody></table>
+      <h3>${t('soldTo')}</h3>${recordList(day.sales.map((s) => ({ id: s.id, label: s.own ? t('myRound') : esc(s.name), value: `${lit(s.qty)} ${money(s.qty * s.rate)}` }))) || `<p class="note">${t('noSales')}</p>`}
+      ${linked() ? `<button class="btn" data-own>${t('toMyRound')}</button>` : ''}<button class="btn line" data-sale>${t('addSale')}</button>
+      <h3>${t('notSold')}</h3><div class="three">${C.USES.map((u) => `<label>${t(u)}${box(u, t(u), day[u])}</label>`).join('')}</div>`;
+    const gauge = () => {
+      const s = C.farmDay(farmDayOf(view.date));
+      $('#gauge', el).innerHTML = `${can(s.produced ? s.left / s.produced : 0)}<div>${lines([[t('produced'), lit(s.produced)], [t('sold'), lit(s.sold)], [t('used'), lit(s.used)], [t('left'), lit(s.left), s.left < 0 ? 'strong danger' : 'strong']])}</div>`;
+      $('#warn', el).innerHTML = s.left < 0 ? `<p class="note danger">${t('overOut')}</p>` : '';
     };
+    gauge(); wireSteppers(el);
+    // Save on every keystroke and redraw only the gauge, so typing is never interrupted.
+    on(el, '[data-path]', (i) => {
+      const d = S.farm.days[view.date] ||= C.emptyDay(), [a, b] = i.dataset.path.split('.'), v = Math.max(0, Number(i.value) || 0);
+      if (b) d[a][b] = v; else d[a] = v;
+      save(); gauge();
+    }, 'input');
+    wireDelete(el, () => S.farm.days[view.date].sales);
+    on(el, '[data-own]', () => ownMilk(view.date, view.shift));
+    on(el, '[data-sale]', () => {
+      const all = farmSales().sort((a, b) => a.date.localeCompare(b.date)), last = all[all.length - 1];
+      openSheet(t('addSale'), niceDate(view.date), `<form>${nameField(t('buyer'), all.map((s) => s.name))}
+        <div class="two">${numField(t('litres'), 'qty', '')}${numField(t('rate'), 'rate', last?.rate || '')}</div><button class="btn">${t('save')}</button></form>`, (s) => on(s, 'form', (form, e) => {
+        e.preventDefault();
+        const name = nameOf(form), qty = name && positive(f(form, 'qty')), rate = qty && positive(f(form, 'rate'));
+        if (!rate) return;
+        sheet.close(); change(t('saved'), () => { (S.farm.days[view.date] ||= C.emptyDay()).sales.push({ id: uid(), name, qty, rate }); });
+      }, 'submit'));
+    });
   }
 
   function screenFarmMonth(el) {
-    const rows = C.monthDates(view.month).filter((k) => S.farm[k]).map((k) => ({ k, ...C.farmDay(S.farm[k]) }));
-    const tot = (f) => C.round2(rows.reduce((s, r) => s + r[f], 0));
-    const cells = (r) => ['produced', 'sold', 'used', 'left'].map((f) => `<td>${r[f]}</td>`).join('');
-    el.innerHTML = `${stepper(niceMonth(view.month), 'month')}
-      <div class="stats">${stat(t('produced'), tot('produced') + ' L')}${stat(t('income'), money(tot('income')))}</div>
-      <div class="grid"><table><thead><tr><th>${t('date')}</th><th>${t('produced')}</th><th>${t('sold')}</th>
-        <th>${t('home')}+</th><th>${t('left')}</th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><th>${niceDate(r.k)}</th>${cells(r)}</tr>`).join('')}
-      <tr class="strong"><th>${t('total')}</th>${cells({ produced: tot('produced'), sold: tot('sold'), used: tot('used'), left: tot('left') })}</tr>
-      </tbody></table></div>`;
+    const dates = C.monthDates(view.month), days = dates.map((k) => ({ k, ...C.farmDay(S.farm.days[k]) })), rows = days.filter((r) => S.farm.days[r.k]);
+    const max = Math.max(1, ...days.map((d) => d.produced)), cols = ['am', 'pm', 'sold', 'used', 'left'];
+    el.innerHTML = `${monthStepper()}${rows.length ? `
+      <h3>${t('perDay')}</h3><div class="bars" dir="ltr">${days.map((d) => `<div title="${niceDate(d.k)}: ${num(d.produced)}"><i style="height:${d.produced / max * 100}%"></i><small>${Number(d.k.slice(8)) % 5 ? '' : Number(d.k.slice(8))}</small></div>`).join('')}</div>
+      <div class="grid" tabindex="0"><table class="wide"><thead><tr><th>${t('date')}</th>${cols.map((c) => `<th>${t(c)}</th>`).join('')}</tr></thead>
+      <tbody>${rows.map((r) => `<tr><th><button data-go="${r.k}">${niceDate(r.k)}</button></th>${cols.map((c) => `<td class="${c === 'left' && r[c] < 0 ? 'no' : ''}">${num(r[c])}</td>`).join('')}</tr>`).join('')}</tbody>
+      <tfoot><tr><th>${t('total')}</th>${cols.map((c) => `<td>${num(sum(rows, (r) => r[c]))}</td>`).join('')}</tr></tfoot></table></div>` : `<p class="empty">${t('noFarmMonth')}</p>`}`;
     wireSteppers(el);
+    on(el, '[data-go]', (b) => { view.date = b.dataset.go; view.tab = 'milking'; render(); });
+  }
+  function screenFarmKhata(el) {
+    const rows = nameAccounts(farmSales(), S.farm.paid);
+    el.innerHTML = `${monthStepper()}<div class="headline"><span>${t('owesMe')}</span><strong>${money(sum(rows, (x) => Math.max(0, x.st.due)))}</strong></div>
+      ${rows.length ? accountList(rows.map((x) => ({ attr: `data-buyer="${esc(x.name)}"`, name: x.name, sub: lit(x.st.litres), due: x.st.due }))) : `<p class="empty">${t('noSales')}</p>`}`;
+    wireSteppers(el);
+    on(el, '[data-buyer]', (b) => nameAccount(b.dataset.buyer, farmSales, () => S.farm.paid));
+  }
+  function screenCosts(el) {
+    const days = C.monthDates(view.month).map((k) => C.farmDay(S.farm.days[k]));
+    const income = sum(days, (d) => d.income), produced = sum(days, (d) => d.produced), costs = sum(inMonth(S.farm.costs), (c) => c.amount);
+    el.innerHTML = `${monthStepper()}<div class="headline"><span>${t('costPerL')}</span><strong>${money(produced ? costs / produced : 0)}</strong></div>
+      ${lines([[t('sales'), money(income)], [t('costs'), money(-costs)], [t('leftOver'), money(income - costs), income < costs ? 'strong danger' : 'strong']])}
+      <button class="btn" data-cost>${t('addCost')}</button>${costRows(S.farm.costs) || `<p class="empty">${t('noCosts')}</p>`}`;
+    wireSteppers(el);
+    on(el, '[data-cost]', () => costSheet(() => S.farm.costs, ['feed', 'fodder', 'medicine', 'labour', 'other']));
+    wireDelete(el, () => S.farm.costs);
   }
 
-  /* ---------- customer screens ---------- */
-  function screenMyLog(el) {
-    const dates = C.monthDates(view.month);
-    const st = C.statement(myEntries(), S.me.payments, view.month);
-    const offset = (C.parseKey(dates[0]).getDay() + 6) % 7; // Monday first
-    el.innerHTML = `${stepper(niceMonth(view.month), 'month')}
-      <div class="stats">${stat(t('litres'), st.litres)}${stat(t('days'), `<bdi dir="ltr">${st.days} / ${dates.length}</bdi>`)}${stat(t('monthAmount'), money(st.amount))}</div>
-      <p class="muted center">${t('tapDay')}</p>
-      <div class="calendar" dir="ltr">${'<span></span>'.repeat(offset)}${dates.map((k) => {
-        const e = S.me.entries[k];
-        return `<button data-day="${k}" ${k > today() ? 'disabled' : ''} class="${e ? (e.qty ? 'yes' : 'no') : ''} ${k === today() ? 'now' : ''}">
-          <small>${Number(k.slice(8))}</small><b>${e ? (e.qty ? e.qty + 'L' : '✕') : ''}</b></button>`;
-      }).join('')}</div>
-      <button class="btn ghost" data-set>${t('mySettings')}: <bdi dir="ltr">${S.me.qty} L</bdi> · ${money(S.me.rate)}</button>`;
-    wireSteppers(el);
-    el.querySelectorAll('[data-day]').forEach((b) => { b.onclick = () => {
-      const k = b.dataset.day;
-      editEntry({ title: S.me.supplier || t('myLog'), date: k, current: S.me.entries[k], qty: S.me.qty, rate: S.me.rate,
-        set: (v) => { if (v) S.me.entries[k] = v; else delete S.me.entries[k]; } });
-    }; });
-    $('[data-set]', el).onclick = () => openSheet(`<h2>${t('mySettings')}</h2><form>
-      ${field(t('supplier'), 'supplier', S.me.supplier)}
-      ${field(t('usualQty'), 'qty', S.me.qty, 'number', decimal)}
-      ${field(t('rate'), 'rate', S.me.rate, 'number', decimal)}
-      <button class="btn">${t('save')}</button></form>`, (s) => {
-      $('form', s).onsubmit = (ev) => {
-        ev.preventDefault();
-        const f = ev.target;
-        const qty = positive(f.qty.value); const rate = qty && positive(f.rate.value);
-        if (!rate) return;
-        Object.assign(S.me, { supplier: f.supplier.value.trim(), qty, rate });
-        save(); sheet.close(); render();
-      };
+  /* ---------- household ---------- */
+  const markMine = (k, v) => change(`${niceDate(k)}: ${v ? (v.qty ? num(v.qty) + ' ' + t('L') : t('noMilk')) : t('deleted')}`,
+    () => { if (v) S.me.entries[k] = v; else delete S.me.entries[k]; });
+  function editMine(k) {
+    const cur = S.me.entries[k];
+    openSheet(niceDate(k), esc(S.me.supplier), `${qtyForm(cur?.qty > 0 ? cur.qty : S.me.qty, cur?.rate || S.me.rate)}
+      <div class="two"><button class="btn line danger" data-none>${t('noMilk')}</button>${cur ? `<button class="btn line" data-erase>${t('erase')}</button>` : ''}</div>`, (el) => {
+      const set = (v) => { sheet.close(); markMine(k, v); };
+      wireQty(el, set);
+      on(el, '[data-none]', () => set({ qty: 0, rate: cur?.rate || S.me.rate }));
+      on(el, '[data-erase]', () => set(null));
     });
   }
+  function mySettings() {
+    const m = S.me;
+    openSheet(t('mySettings'), '', `<form>${field(t('supplier'), 'supplier', m.supplier, 'text', 'maxlength="60"')}
+      <div class="two">${numField(t('litres'), 'qty', m.qty)}${numField(t('rate'), 'rate', m.rate)}</div>
+      <div class="two"><label>${t('freq')}<select name="freq">${['daily', 'alternate'].map((o) => `<option value="${o}" ${o === m.freq ? 'selected' : ''}>${t(o)}</option>`).join('')}</select></label>
+      ${dateField(t('startDate'), 'startDate', m.startDate, 'required')}</div><button class="btn">${t('save')}</button></form>`, (el) => on(el, 'form', (form, e) => {
+      e.preventDefault();
+      const qty = positive(f(form, 'qty')), rate = qty && positive(f(form, 'rate'));
+      if (!rate) return;
+      sheet.close();
+      change(t('saved'), () => Object.assign(S.me, { supplier: f(form, 'supplier').value.trim(), qty, rate, freq: f(form, 'freq').value, startDate: f(form, 'startDate').value }));
+    }, 'submit'));
+  }
+  const settingsLine = () => `<button class="textbtn" data-mine><span>${t('mySettings')}: ${lit(S.me.qty)}, ${money(S.me.rate)}, ${t(S.me.freq)}</span></button>`;
 
-  function screenMyBill(el) {
-    const st = C.statement(myEntries(), S.me.payments, view.month);
-    el.innerHTML = `${stepper(niceMonth(view.month), 'month')}${billHtml(st, view.month)}${paymentsHtml(S.me.payments)}`;
+  function screenMyDay(el) {
+    const now = today(), cur = S.me.entries[now], due = C.isDue(S.me, now);
+    const gaps = C.unmarkedDays(S.me, S.me.entries, C.monthOf(now), now).filter((k) => k !== now);
+    el.innerHTML = `<section class="ask ${cur ? 'done' : ''}"><p>${niceDate(now)}</p>
+      ${cur ? `<h2>${t('markedAs')}: ${cur.qty ? lit(cur.qty) : t('noMilk')}</h2><button class="btn line" data-change>${t('change')}</button>`
+        : `<h2>${t('cameQ')}</h2>${due ? '' : `<p>${t('notDueMe')}</p>`}
+        <button class="btn" data-yes>${t('came')} (${lit(S.me.qty)})</button>
+        <div class="two"><button class="btn line danger" data-no>${t('notCame')}</button><button class="btn line" data-change>${t('change')}</button></div>`}</section>
+      ${gaps.length ? `<h3>${t('forgot')} (${gaps.length})</h3><ul class="page plain">${gaps.map((k) => `<li><button class="who" data-day="${k}"><b>${niceDate(k)}</b></button>
+        <span class="pair"><button class="mark" data-gap="${k}">${lit(S.me.qty)}</button><button class="mark no" data-gapno="${k}">${t('noMilk')}</button></span></li>`).join('')}</ul>`
+        : `<p class="note ok">${t('allMarked')}</p>`}${settingsLine()}`;
+    const usual = () => ({ qty: S.me.qty, rate: S.me.rate }), none = () => ({ qty: 0, rate: S.me.rate });
+    on(el, '[data-yes]', () => markMine(now, usual()));
+    on(el, '[data-no]', () => markMine(now, none()));
+    on(el, '[data-change]', () => editMine(now));
+    on(el, '[data-day]', (b) => editMine(b.dataset.day));
+    on(el, '[data-gap]', (b) => markMine(b.dataset.gap, usual()));
+    on(el, '[data-gapno]', (b) => markMine(b.dataset.gapno, none()));
+    on(el, '[data-mine]', mySettings);
+  }
+  const myStatement = () => C.statement(Object.entries(S.me.entries).map(([date, e]) => ({ date, ...e })), S.me.payments, view.month);
+  function screenMyMonth(el) {
+    const dates = C.monthDates(view.month), st = myStatement(), now = today();
+    const offset = (C.parseKey(dates[0]).getDay() + 6) % 7;                 // Monday first
+    el.innerHTML = `${monthStepper()}<div class="calendar" dir="ltr">
+      ${['2024-01-01', '2024-01-02', '2024-01-03', '2024-01-04', '2024-01-05', '2024-01-06', '2024-01-07'].map((k) => `<small>${weekday(k)}</small>`).join('')}
+      ${'<span></span>'.repeat(offset)}${dates.map((k) => {
+        const e = S.me.entries[k], gap = !e && k < now && C.isDue(S.me, k);
+        return `<button data-day="${k}" ${k > now ? 'disabled' : ''} class="${e ? (e.qty ? 'yes' : 'no') : gap ? 'gapday' : ''} ${k === now ? 'now' : ''}"><small>${Number(k.slice(8))}</small><b>${e ? (e.qty ? num(e.qty) : '✕') : gap ? '?' : ''}</b></button>`;
+      }).join('')}</div>
+      ${lines([[t('daysMilk'), `<bdi dir="ltr">${st.days} / ${dates.length}</bdi>`], [t('litres'), num(st.litres)], [t('thisMonth'), money(st.amount), 'strong']])}${settingsLine()}`;
     wireSteppers(el);
-    wirePayments(el, S.me.payments, 'me', render);
+    on(el, '[data-day]', (b) => editMine(b.dataset.day));
+    on(el, '[data-mine]', mySettings);
+  }
+  function screenMyBill(el) {
+    const st = myStatement(), bill = S.me.bills[view.month];
+    const diffs = bill ? C.compareBill(S.me.entries, bill) : [];
+    const show = (v) => (v === null ? '–' : v === 0 ? t('noMilk') : lit(v));
+    const ask = [t('askText'), niceMonth(view.month), ...diffs.map((d) => `${Number(d.date.slice(8))}: ${t('rider')} ${d.rider ?? '-'}, ${t('me')} ${d.mine ?? '-'}`)].join('\n');
+    el.innerHTML = `${monthStepper()}
+      <h3>${t('riderBill')}</h3>${!bill ? `<p class="note">${t('noBill')}</p>` : `
+        ${lines([[t('litres'), num(sum(Object.values(bill.days), (x) => x))], [t('previous'), money(bill.previous)], [t('paid'), money(bill.paid)], [t('due'), money(bill.due), 'strong']])}
+        ${diffs.length ? `<p class="note danger">${diffs.length} ${t('differ')}</p>
+        <table class="diff"><thead><tr><th>${t('date')}</th><th>${t('rider')}</th><th>${t('me')}</th><th></th></tr></thead><tbody>${diffs.map((d) => `<tr><th>${niceDate(d.date)}</th><td>${show(d.rider)}</td><td>${show(d.mine)}</td>
+          <td><button class="textbtn" data-use="${d.date}">${t('useRider')}</button></td></tr>`).join('')}</tbody></table>
+        <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(ask)}">${t('askRider')}</a>` : `<p class="note ok">${t('agree')}</p>`}`}
+      <h3>${t('myRecord')}</h3>${lines(billRows(st, view.month))}${payRecords(S.me.payments)}${payForm(0)}`;
+    wireSteppers(el);
+    on(el, '[data-use]', (b) => markMine(b.dataset.use, { qty: bill.days[Number(b.dataset.use.slice(8))] || 0, rate: S.me.entries[b.dataset.use]?.rate || S.me.rate }));
+    wirePay(el, () => S.me.payments, {});
+  }
+
+  function receiveBill() {
+    if (!location.hash.startsWith('#b=')) return;
+    const bill = C.decodeBill(location.hash.slice(3));
+    setHash('');
+    if (!bill) { toast(t('badLink')); return; }
+    openSheet(t('gotBill'), `${esc(bill.from)} ${niceMonth(bill.month)}`, `${lines([[t('litres'), num(sum(Object.values(bill.days), (x) => x))], [t('due'), money(bill.due), 'strong']])}
+      <button class="btn" data-add>${t('addBill')}</button>`, (el) => on(el, '[data-add]', () => {
+      sheet.close();
+      if (person || demo) { takeBill(bill); return; }
+      pendingBill = bill; openDoor('me');                  // opened right after they log in
+    }));
+  }
+  let pendingBill = null;
+  function takeBill(bill) {
+    if (person && !person.roles.includes('me')) person = A.addRoles(person.id, ['me']);
+    view.month = bill.month; view.tab = 'bill'; S.role = 'me'; if (person) A.remember(person.id, 'me');
+    change(t('saved'), () => { S.me.bills[bill.month] = bill; if (!S.me.supplier) S.me.supplier = bill.from; });
+  }
+
+  /* ---------- menu ---------- */
+  function download(name, blob) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  function openMenu() {
+    const adds = demo ? [] : ['farm', 'delivery', 'me'].filter((r) => !roles().includes(r));
+    openSheet(esc(person?.name || t('menu')), person ? `<bdi>+${esc(person.phone)}</bdi>` : '', `${S.role === 'delivery' ? `<form>${field(t('myName'), 'myname', S.name, 'text', 'maxlength="60"')}<button class="btn line">${t('save')}</button></form>
+        <button class="btn line" data-rate>${t('bulkRate')}</button>` : ''}
+      ${adds.map((r) => `<button class="btn line" data-addrole="${r}">${t(DOORS[r].add)}</button>`).join('')}
+      <h3>${t('backup')}</h3><p class="note">${t('backupHint')}</p><div class="two"><button class="btn line" data-backup>${t('backup')}</button>
+      <label class="btn line">${t('restore')}<input type="file" accept=".json,application/json" hidden></label></div>
+      ${person ? `<button class="btn line" data-pin>${t('changePin')}</button><button class="btn line danger" data-out>${t('logout')}</button>` : ''}`, (el) => {
+      on(el, 'form', (form, e) => { e.preventDefault(); sheet.close(); change(t('saved'), () => { S.name = f(form, 'myname').value.trim(); }); }, 'submit');
+      on(el, '[data-rate]', () => bulkRate('buffalo', openMenu));
+      on(el, '[data-addrole]', (b) => offerRole(b.dataset.addrole, openMenu));
+      on(el, '[data-pin]', () => changePin());
+      on(el, '[data-out]', () => { sheet.close(); logout(); });
+      on(el, '[data-backup]', () => { sheet.close(); backup(); });
+      on(el, 'input[type=file]', async (i) => {
+        let data = null;
+        try { data = C.normalise(JSON.parse(await i.files[0].text())); } catch { /* reported below */ }
+        if (!data) { toast(t('badFile')); return; }
+        sheet.close(); change(t('restored'), () => { const { role, lang } = S; S = Object.assign(data, { role, lang }); view.tab = null; });
+      }, 'change');
+    });
+  }
+  function backup() {
+    S.lastBackup = today(); save();
+    download(`dairy-trio-backup-${today()}.json`, new Blob([JSON.stringify(S)], { type: 'application/json' }));
+    render();
+  }
+  // The reminder sits under the top bar. "Later" hides it until tomorrow.
+  const laterKey = () => 'dairytrio.later.' + person.id;
+  function showBanner() {
+    const el = $('#banner');
+    if (demo) {
+      el.innerHTML = `<span>${t('demoOn')}</span><button>${t('demoOff')}</button>`;
+      $('button', el).onclick = leaveDemo;
+      return;
+    }
+    const due = person && ROLES[S.role] && !window.PREVIEW && store.getItem(laterKey()) !== today() && C.backupDue(S, today());
+    el.innerHTML = due ? `<span>${due.never ? t('backupNever') : t('backupOld').replace('{n}', `<bdi>${due.days}</bdi>`)}</span>
+      <span class="acts"><button data-now>${t('backupNow')}</button><button data-later>${t('later')}</button></span>` : '';
+    if (!due) return;
+    $('[data-now]', el).onclick = backup;
+    $('[data-later]', el).onclick = () => { store.setItem(laterKey(), today()); showBanner(); };
+  }
+  function bulkRate(milk, parent) {
+    const lines2 = S.customers.flatMap((c) => c.plan).filter((p) => p.milk === milk);
+    openSheet(t('bulkRate'), t('bulkHint'), `${seg('milk', C.MILKS, milk)}<form>${numField(t('rate'), 'rate', lines2[0]?.rate || '')}<button class="btn">${t('save')} (${lines2.length})</button></form>`, (el) => {
+      on(el, '[data-milk]', (b) => bulkRate(b.dataset.milk, parent));
+      on(el, 'form', (form, e) => {
+        e.preventDefault();
+        const rate = positive(f(form, 'rate'));
+        if (rate) { sheet.close(); change(t('saved'), () => S.customers.forEach((c) => c.plan.forEach((p) => { if (p.milk === milk) p.rate = rate; }))); }
+      }, 'submit');
+    }, parent);
   }
 
   /* ---------- shell ---------- */
   const ROLES = {
-    delivery: [['today', screenToday], ['register', screenRegister], ['customers', screenCustomers]],
-    farm: [['day', screenFarmDay], ['month', screenFarmMonth]],
-    me: [['myLog', screenMyLog], ['bill', screenMyBill]],
+    delivery: [['round', screenRound], ['register', screenRegister], ['khata', screenKhata], ['houses', screenHouses]],
+    farm: [['milking', screenMilking], ['month', screenFarmMonth], ['khata', screenFarmKhata], ['costs', screenCosts]],
+    both: [['business', screenBoth]],
+    me: [['today', screenMyDay], ['month', screenMyMonth], ['bill', screenMyBill]],
   };
-
-  function download(name, text, type) {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type }));
-    a.download = name; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  /* ---------- three doors: each kind of user has their own login page ---------- */
+  const DOORS = {
+    farm: { hash: 'farm', title: 'farmDoor', hint: 'farmDoorHint', card: 'roleFarm', icon: 'milking', sw: 'swFarm', add: 'addFarm', also: 'delivery', alsoText: 'alsoRide', nameLabel: 'yourName' },
+    delivery: { hash: 'rider', title: 'riderDoor', hint: 'riderDoorHint', card: 'roleDelivery', icon: 'round', sw: 'swRider', add: 'addRider', also: 'farm', alsoText: 'alsoFarm', nameLabel: 'nameOnBill' },
+    me: { hash: 'home', title: 'homeDoor', hint: 'homeDoorHint', card: 'roleMe', icon: 'houses', sw: 'swHome', add: 'addHome', nameLabel: 'yourName' },
+  };
+  const setHash = (h) => history.replaceState(history.state, '', location.pathname + location.search + (h ? '#' + h : ''));
+  function openDoor(role) {
+    view.door = role; view.mode = null; setHash(''); render(); setHash(role ? DOORS[role].hash : ''); scrollTo(0, 0);
+  }
+  function chooseDoor(el) {
+    el.innerHTML = `<div class="cover brand">${LOGO}<div><h2>Dairy Trio</h2><p>${t('who')}</p></div></div><ul class="page plain roles">${['delivery', 'farm', 'me']
+      .map((r) => `<li data-role="${r}"><button class="who" data-r="${r}">${icon(DOORS[r].icon)}<span><b>${t(DOORS[r].card)}</b><small>${t(DOORS[r].card + 'Hint')}</small></span></button></li>`).join('')}</ul>
+      <button class="textbtn center" data-demo>${t('tryDemo')}</button>`;
+    on(el, '[data-r]', (b) => openDoor(b.dataset.r));
+    on(el, '[data-demo]', startDemo);
   }
 
-  // A backup file can be edited by anyone, so check values that reach the page.
-  const NUMBERS = ['qty', 'rate', 'amount', 'buffalo', 'cow', 'goat', 'home', 'calves', 'waste'];
-  function checkField(k, v) {
-    if (NUMBERS.includes(k) && !(Number.isFinite(v) && v >= 0)) throw new Error(k);
-    if (k === 'freq' && v !== 'daily' && v !== 'alternate') throw new Error(k);
-    return v;
+  const pinField = (label, name) => field(label, name, '', 'password', 'inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" class="pin"');
+  const phoneField = (value = '') => field(t('yourPhone'), 'phone', value, 'tel', 'maxlength="20" autocomplete="tel" placeholder="0300 1234567" dir="ltr"');
+  // Each check says what is wrong and puts the cursor there.
+  const fail = (key, input) => { toast(t(key)); input?.focus(); return null; };
+  const goodPhone = (form) => (C.validPhone(f(form, 'phone').value) ? f(form, 'phone').value : fail('badPhone', f(form, 'phone')));
+  function newPinOf(form) {
+    const a = f(form, 'pin'), b = f(form, 'pin2');
+    if (!/^\d{6}$/.test(a.value)) return fail('badPin', a);
+    return a.value === b.value ? a.value : fail('pinDiffer', b);
+  }
+  async function checkPin(p, input) {
+    const r = await A.verify(p, input.value);
+    if (r === 'ok') return true;
+    input.value = '';
+    return !!fail(r === 'locked' ? 'locked' : 'wrongPin', input);
   }
 
-  function menu() {
-    openSheet(`<h2>${t('settings')}</h2>
-      <button class="btn ghost" data-role>${t('changeRole')}</button>
-      <button class="btn ghost" data-backup>${t('backup')}</button>
-      <label class="btn ghost">${t('restore')}<input type="file" accept=".json,application/json" hidden></label>`, (el) => {
-      $('[data-role]', el).onclick = () => { S.role = null; save(); sheet.close(); render(); };
-      $('[data-backup]', el).onclick = () => download(`dairy-trio-backup-${today()}.json`, JSON.stringify(S), 'application/json');
-      $('input[type=file]', el).onchange = async (ev) => {
-        try {
-          const data = JSON.parse(await ev.target.files[0].text(), checkField);
-          if (data.v !== 1 || !Array.isArray(data.customers) || !data.me) throw new Error('format');
-          if (!confirm(t('restoreWarn'))) return;
-          // Ids end up inside HTML attributes, so accept only the shape we create.
-          const safe = (x) => /^[a-z0-9]+$/.test(x.id);
-          if (![...data.customers, ...data.payments, ...data.me.payments].every(safe)) throw new Error('ids');
-          S = Object.assign(blank(), data); save(); sheet.close(); render();
-        } catch { alert(t('badFile')); }
-      };
+  function doorPage(el, role) {
+    const d = DOORS[role], known = A.people().filter((p) => p.roles.includes(role));
+    const mode = view.mode || (known.length ? 'login' : 'signup'), old = A.oldRegister();
+    const login = () => `<form data-login>${phoneField(known.length === 1 ? '0' + known[0].phone.replace(/^92/, '') : '')}${pinField(t('pin'), 'pin')}
+      <button class="btn">${t('login')}</button><button type="button" class="textbtn" data-forgot>${t('forgotPin')}</button></form>`;
+    const signup = () => `<form data-signup>${role === 'farm' ? field(t('yourFarm'), 'farmname', '', 'text', 'maxlength="60" autocomplete="off"') : ''}
+      ${field(t(d.nameLabel), 'who', '', 'text', 'maxlength="60" autocomplete="name"')}${phoneField()}
+      <div class="two">${pinField(t('pin'), 'pin')}${pinField(t('pin2'), 'pin2')}</div>
+      ${role === 'me' ? `<h3>${t('mySettings')}</h3><div class="two">${numField(t('litres'), 'qty', 1)}${numField(t('rate'), 'rate', 220)}</div>` : ''}
+      ${d.also ? `<label class="check"><input type="checkbox" name="also"><span>${t(d.alsoText)}<small>${t('alsoHint')}</small></span></label>` : ''}
+      ${old ? `<label class="check"><input type="checkbox" name="old" checked><span>${t('keepOld')}</span></label>` : ''}
+      <button class="btn">${t('signup')}</button><p class="note">${t('phoneOnly')}</p></form>`;
+    el.innerHTML = `<div class="cover door">${icon(d.icon)}<div><h2>${t(d.title)}</h2><p>${t(d.hint)}</p></div></div>
+      ${seg('mode', ['login', 'signup'], mode)}${mode === 'login' ? login() : signup()}
+`;
+    on(el, '[data-mode]', (b) => { view.mode = b.dataset.mode; render(); });
+    on(el, '[data-forgot]', forgotPin);
+    // Hashing a PIN takes a moment on a cheap phone: block double taps meanwhile.
+    const submit = (sel, fn) => on(el, sel, async (form, e) => {
+      e.preventDefault();
+      if (!window.crypto?.subtle) { toast(t('needHttps')); return; }
+      const b = $('.btn', form); b.disabled = true;
+      try { await fn(form); } catch { toast(t('saveFailed')); } finally { b.disabled = false; }
+    }, 'submit');
+
+    submit('[data-login]', async (form) => {
+      const phone = goodPhone(form); if (!phone) return;
+      const p = A.byPhone(phone);
+      if (!p) { fail('noAccount', f(form, 'phone')); return; }
+      const old4 = f(form, 'pin').value.length === 4;
+      if (!await checkPin(p, f(form, 'pin'))) return;
+      enter(p.id, p.roles.includes(role) ? role : p.roles[0]);
+      if (!p.roles.includes(role)) offerRole(role);        // right person, but no such register yet
+      else if (old4) changePin(false);                      // made before PINs had 6 digits
+    });
+    submit('[data-signup]', async (form) => {
+      const name = nameOf(form), farmName = f(form, 'farmname')?.value.trim() || '';
+      const phone = name && goodPhone(form); if (!phone) return;
+      let p = A.byPhone(phone);
+      const pin = p ? f(form, 'pin').value : newPinOf(form); if (!p && !pin) return;
+      const qty = role === 'me' ? positive(f(form, 'qty')) : 1, rate = qty && (role === 'me' ? positive(f(form, 'rate')) : 1); if (!rate) return;
+      const want = [role, ...(f(form, 'also')?.checked ? [d.also] : [])], takeOld = old && f(form, 'old')?.checked;
+      if (p?.roles.includes(role)) { view.mode = 'login'; render(); toast(t('haveAccount')); return; }
+      if (p) {
+        // Same number, new kind of account: the same PIN proves it is the same person, and links them.
+        const r = await A.verify(p, pin);
+        if (r !== 'ok') { fail(r === 'locked' ? 'locked' : 'linkPin', f(form, 'pin')); return; }
+        p = A.addRoles(p.id, want);
+      } else p = await A.signup({ name, phone, pin, roles: want });
+      // An old register is only taken by an account that has nothing yet, so nothing is overwritten.
+      const have = A.load(p.id), data = have || (takeOld && old) || C.blank();
+      if (!have && takeOld) A.claimOld(p.id);
+      if (farmName) data.farm.name = farmName;
+      if (role === 'delivery' || !data.name) data.name = name;
+      if (role === 'me') Object.assign(data.me, { qty, rate });
+      A.save(p.id, data);
+      enter(p.id, role);
     });
   }
+  // From the menu it asks for the current PIN; right after an old PIN was accepted it does not.
+  function changePin(ask = true) {
+    openSheet(t('changePin'), ask ? '' : t('longerPin'), `<form>${ask ? pinField(t('curPin'), 'cur') : ''}<div class="two">${pinField(t('newPin'), 'pin')}${pinField(t('pin2'), 'pin2')}</div><button class="btn">${t('save')}</button></form>`,
+      (el) => on(el, 'form', async (form, e) => {
+        e.preventDefault();
+        const pin = newPinOf(form); if (!pin) return;
+        if (ask && !await checkPin(A.get(person.id), f(form, 'cur'))) return;
+        person = await A.setPin(person.id, pin); sheet.close(); toast(t('saved'));
+      }, 'submit'), ask ? openMenu : null);
+  }
+  function forgotPin() {
+    openSheet(t('forgotPin'), '', `<form>${phoneField()}<div class="two">${pinField(t('newPin'), 'pin')}${pinField(t('pin2'), 'pin2')}</div><button class="btn">${t('save')}</button></form>`, (el) => on(el, 'form', async (form, e) => {
+      e.preventDefault();
+      const phone = goodPhone(form), pin = phone && newPinOf(form); if (!pin) return;
+      const p = A.byPhone(phone);
+      if (!p) { fail('noAccount', f(form, 'phone')); return; }
+      await A.setPin(p.id, pin); sheet.close(); toast(t('pinChanged'));
+    }, 'submit'));
+  }
 
+  function enter(id, role) {
+    const lang = S.lang;
+    person = A.get(id); demo = false; seen = A.raw(id); S = parsed(seen) || C.blank();
+    Object.assign(S, { lang, role });
+    view.door = null; view.mode = null; view.tab = null; A.remember(id, role); save(); setHash(''); render();
+    if (pendingBill) { const b = pendingBill; pendingBill = null; takeBill(b); }
+  }
+  function logout() {
+    A.logout(); const lang = S.lang; person = null; S = C.blank(); S.lang = lang; view.door = null; view.tab = null; view.q = ''; render();
+  }
+  function switchTo(role) { S.role = role; view.tab = null; if (person) A.remember(person.id, role); save(); render(); }
+  function offerRole(role, parent) {
+    openSheet(t(DOORS[role].add), t(DOORS[role].hint), `<form>${role === 'farm' ? field(t('yourFarm'), 'farmname', S.farm.name, 'text', 'maxlength="60"') : ''}
+      ${role !== 'me' ? `<p class="note">${t('alsoHint')}</p>` : ''}<button class="btn">${t(DOORS[role].add)}</button></form>`, (el) => on(el, 'form', (form, e) => {
+      e.preventDefault(); sheet.close();
+      if (role === 'farm') S.farm.name = f(form, 'farmname').value.trim();
+      person = A.addRoles(person.id, [role]); switchTo(role);
+    }, 'submit'), parent);
+  }
+  function startDemo() { demo = true; person = null; S = demoState(C, S.lang); S.role = 'delivery'; view.door = null; view.shift = 'am'; view.tab = null; setHash(''); render(); }
+
+  function leaveDemo() { demo = false; const s = A.session(); if (s) enter(s.person.id, s.role); else logout(); }
+
+  /* ---------- light and dark ---------- */
+  // Follows the phone until the person presses the switch; after that their choice stays.
+  const LOOK = 'dairytrio.look', dark = matchMedia('(prefers-color-scheme:dark)');
+  const look = () => store.getItem(LOOK) || (dark.matches ? 'dark' : 'light');
+  function showLook() {
+    const now = look(), other = now === 'dark' ? 'light' : 'dark', b = $('#look');
+    document.documentElement.dataset.look = now;
+    b.innerHTML = icon(now === 'dark' ? 'sun' : 'moon');
+    b.setAttribute('aria-label', t(other === 'dark' ? 'toDark' : 'toLight')); b.title = b.getAttribute('aria-label');
+    $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--cover').trim();
+  }
+  // No full redraw here: that would wipe a half-filled form.
+  $('#look').onclick = () => { store.setItem(LOOK, look() === 'dark' ? 'light' : 'dark'); showLook(); };
+  dark.addEventListener('change', showLook);
+
+  /* ---------- back ---------- */
+  // Every screen has a depth: 0 is the start, and each level down adds one browser history step.
+  // So the arrow on screen and the phone's own Back button always do the same thing.
+  const depth = () => {
+    const tabs = ROLES[S.role];
+    if (!tabs) return view.door ? 1 : 0;
+    return (demo ? 1 : 0) + (view.tab !== tabs[0][0] ? 1 : 0);
+  };
+  function goUp() {
+    const tabs = ROLES[S.role];
+    if (tabs && view.tab !== tabs[0][0]) { view.tab = null; render(); } else if (demo) leaveDemo(); else if (view.door) openDoor(null);
+  }
+  let settling = false;                                  // true while our own history.go() is on its way
+  let starting = true;                                   // history waits until the first screen is decided
+  function syncHistory() {
+    if (settling || starting) return;
+    const want = depth(); let at = history.state?.n || 0;
+    if (at > want) { settling = true; history.go(want - at); return; }
+    while (at < want) history.pushState({ n: ++at }, '');
+  }
+  addEventListener('popstate', () => {
+    if (settling) { settling = false; syncHistory(); return; }
+    if (location.hash.startsWith('#b=')) return;         // a bill link was opened, not Back
+    if ((history.state?.n || 0) >= depth()) { syncHistory(); return; }
+    if (sheet.open) { sheet.close(); syncHistory(); return; }
+    setHash(''); goUp();
+  });
+  $('#back').onclick = goUp;
+
+  let drawn = '';
   function render() {
+    grouped = null;
     document.documentElement.lang = S.lang;
     document.documentElement.dir = S.lang === 'ur' ? 'rtl' : 'ltr';
     $('#lang').textContent = S.lang === 'ur' ? 'English' : 'اردو';
-    $('#menu').textContent = t('settings');
-    const main = $('#main'); const nav = $('#tabs');
-    if (!ROLES[S.role]) {
-      nav.innerHTML = '';
-      main.innerHTML = `<h2 class="center">${t('who')}</h2>${[['delivery', 'roleDelivery'], ['farm', 'roleFarm'], ['me', 'roleMe']]
-        .map(([r, k]) => `<button class="role" data-r="${r}"><b>${t(k)}</b><small>${t(k + 'Hint')}</small></button>`).join('')}`;
-      main.querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => { S.role = b.dataset.r; view.tab = null; save(); render(); }; });
+    $('#lang').lang = S.lang === 'ur' ? 'en' : 'ur';
+    $('#menu').textContent = t('menu');
+    showBanner();
+    const main = $('#main'), nav = $('#tabs'), tabs = ROLES[S.role];
+    // Cover colour follows the register, so nobody writes in the wrong one.
+    document.documentElement.dataset.role = tabs ? S.role : view.door || '';
+    showLook();
+    $('#menu').hidden = !tabs;
+    $('#back').innerHTML = icon('back'); $('#back').setAttribute('aria-label', t('back'));
+    const mine = tabs ? roles() : [], sw = $('#switch');
+    sw.innerHTML = mine.length > 1 ? ['farm', 'delivery', ...(linked() ? ['both'] : []), 'me'].filter((r) => r === 'both' || mine.includes(r))
+      .map((r) => `<button data-sw="${r}" ${r === S.role ? 'aria-current="true"' : ''}>${t(r === 'both' ? 'swBoth' : DOORS[r].sw)}</button>`).join('') : '';
+    on(sw, 'button', (b) => switchTo(b.dataset.sw));
+    if (!tabs) {
+      nav.innerHTML = ''; $('#title').textContent = 'Dairy Trio'; drawn = '';
+      const box = document.createElement('div'); main.replaceChildren(box);
+      if (view.door) doorPage(box, view.door); else chooseDoor(box);
+      showBack();
       return;
     }
-    const tabs = ROLES[S.role];
     const current = tabs.find(([k]) => k === view.tab) || tabs[0];
     view.tab = current[0];
-    nav.innerHTML = tabs.map(([k]) => `<button data-tab="${k}" class="${k === view.tab ? 'on' : ''}">${t(k)}</button>`).join('');
-    nav.querySelectorAll('button').forEach((b) => { b.onclick = () => { view.tab = b.dataset.tab; render(); }; });
-    // Keep the grid where the user was scrolled after marking a cell.
-    const old = $('.grid', main); const pos = old && [old.scrollLeft, old.scrollTop];
-    current[1](main);
-    const grid = $('.grid', main);
+    $('#title').textContent = t(view.tab);
+    nav.innerHTML = tabs.length < 2 ? '' : tabs.map(([k]) => `<button data-tab="${k}" ${k === view.tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k)}</span></button>`).join('');
+    on(nav, 'button', (b) => { view.tab = b.dataset.tab; render(); });
+    // Keep the grid where the user was scrolled after marking a cell; otherwise show today.
+    const id = `${S.role}.${view.tab}.${view.month}.${S.lang}`, old = $('.grid', main), pos = old && drawn === id && [old.scrollLeft, old.scrollTop];
+    // Each screen gets a fresh element, so old listeners can never pile up.
+    const box = document.createElement('div');
+    main.replaceChildren(box); current[1](box);
+    const grid = $('.grid', box);
     if (grid && pos) [grid.scrollLeft, grid.scrollTop] = pos;
-    else if (grid) $('th.now', grid)?.scrollIntoView({ inline: 'center', block: 'nearest' });
+    else if (grid && $('th.now', grid)) {
+      const g = grid.getBoundingClientRect(), n = $('th.now', grid).getBoundingClientRect();
+      // Today goes at the far edge, so the days just filled in are the ones in view.
+      grid.scrollLeft += S.lang === 'ur' ? n.left - g.left : n.right - g.right;
+    }
+    if (drawn.split('.').slice(0, 2).join('.') !== `${S.role}.${view.tab}`) scrollTo(0, 0);
+    drawn = id;
+    showBack();
   }
+  // The logo and the arrow share one place: logo at the start, arrow everywhere else.
+  function showBack() { $('#back').hidden = depth() === 0; $('#mark').hidden = depth() > 0; syncHistory(); }
 
-  $('#lang').onclick = () => { S.lang = S.lang === 'ur' ? 'en' : 'ur'; save(); render(); };
-  $('#menu').onclick = menu;
-  render();
+  $('#lang').onclick = () => { S.lang = S.lang === 'ur' ? 'en' : 'ur'; store.setItem(LANG, S.lang); save(); render(); };
+  $('#menu').onclick = openMenu;
+  // #farm, #rider and #home open that login page directly, so each can be shared on its own.
+  function followHash() {
+    if (location.hash.startsWith('#b=')) { receiveBill(); return; }
+    const role = Object.keys(DOORS).find((r) => '#' + DOORS[r].hash === location.hash);
+    if (!role || (view.door === role && !person)) return;
+    if (demo || !person) { if (demo) logout(); openDoor(role); } else if (person.roles.includes(role)) { setHash(''); switchTo(role); } else { setHash(''); offerRole(role); }
+  }
+  addEventListener('hashchange', followHash);
+  // Another open copy saved: show its marks here too. An open form is left alone; save() merges it later.
+  function pull() {
+    if (demo || !person || sheet.open || !mergeOthers()) return;
+    render();
+  }
+  addEventListener('storage', (e) => { if (person && e.key === A.key(person.id)) pull(); });
+  sheet.addEventListener('close', pull);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
+  // A phone left open overnight must not keep writing into yesterday.
+  let shownDay = today();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || shownDay === today() || sheet.open) return;
+    if (view.date === shownDay) view.date = today();
+    shownDay = today(); view.month = C.monthOf(shownDay); render();
+  });
+  const last = A.session();
+  if (location.search.includes('demo')) startDemo();
+  else if (last) { const h = location.hash; enter(last.person.id, last.role); if (h) history.replaceState(history.state, '', h); }
+  else render();
+  followHash();
+  starting = false; syncHistory();
+
+  // The app is ready behind the loading screen. On the first open let the short animation finish;
+  // a tap skips it, and a reload never waits.
+  clearTimeout(window.slow);
+  const splash = $('#splash'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
+  const reveal = () => { splash.classList.add('gone'); setTimeout(() => splash.remove(), 500); };
+  splash.onclick = reveal;
+  setTimeout(reveal, document.documentElement.dataset.opened || still ? 0 : Math.max(0, 3800 - performance.now()));
+  try { sessionStorage.setItem('dairytrio.opened', '1'); } catch { /* it just plays again next time */ }
 
   // Ask the browser not to evict the register when the phone runs low on space.
-  navigator.storage?.persist?.();
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+  navigator.storage?.persist?.().catch?.(() => {});
+  navigator.serviceWorker?.register('sw.js').catch(() => {});
 })();
