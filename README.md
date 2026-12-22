@@ -1,2 +1,147 @@
-# Diary Trio
-An offline, installable web app with the farm, delivery and customer sides.
+![Dairy Trio](icons/logo-full.png)
+
+# Dairy Trio
+
+One milk register for the farm that produces the milk, the rider who delivers it and the home that buys it.
+English and Urdu, works offline. **Status: pilot build.** What is missing before a public launch is in [PLAN.md](PLAN.md).
+
+## The system
+
+Three people share the same milk, but each keeps a separate record, or none. The app is not three small apps.
+It is one system with three views, and its job is to keep those records in agreement.
+
+```mermaid
+flowchart LR
+  F[Farm] -- milk --> R[Rider] -- milk --> H[Home]
+  H -- money --> R -- money --> F
+  R -. bill link .-> H
+  H -. days that differ .-> R
+```
+
+**Boundary.** Inside: litres, rates, payments, costs. Outside for now: milk quality, animal health, route maps, online payment.
+
+### Stocks and flows
+
+A stock is something that builds up. Every main screen shows one.
+
+| Stock | Flows in | Flows out | Where you see it |
+|---|---|---|---|
+| Milk at the farm | Morning and evening milking | Sales, home, calves, spoiled | Farm: Milking |
+| Milk in the can | Loaded from farms | Given to houses | Rider: Round |
+| Money owed by a home | Litres x that day's rate | Payments | Rider: Khata, Home: Bill |
+| Money owed to a farm | Loads x rate | Payments | Khata on both sides |
+| Trust | Records that match | Surprises at month end | Home: Bill comparison |
+
+### Feedback loops
+
+- **Correcting loop, the reason the app exists.** The rider sends a bill, the home sees only the days that differ, they settle them, and the next bill has fewer. On paper this happens once a month from memory, so small errors pile up.
+- **Correcting loop, the can.** Loaded minus given should match what is left in the real can. If it does not, something was missed today, while people still remember.
+- **Growing loop.** Matching records build trust, more homes keep their own log, and more errors are caught early.
+- **Loop to watch.** Extra work per house leads to skipped marks, wrong bills and a return to paper. So one house is one tap.
+
+### Delays and leverage
+
+The harm comes from delay: a missed day is found weeks later. The strongest place to act is not a nicer bill, it is shortening
+the time between the milk arriving and both sides recording it. "Days you have not marked" and the bill link do that now. Live sync (Phase 2) does it fully.
+
+### Rules that must always hold
+
+| Rule | Why | Where |
+|---|---|---|
+| Only a person's action writes an entry | Nobody pays for a guess | `app.js`, `change()` |
+| Each entry keeps its own rate | A price rise must not alter old bills | `core.js`, `statement()` |
+| Blank is not zero | "Not written" and "no milk" are different facts | `core.js`, `unmarkedDays()` |
+| Farm milk to your own round is one event with one id | It is never counted twice or owed to yourself | `core.js`, `sendOwn()` |
+| Data from a link or file is rebuilt, never trusted | Anyone can make a link | `core.js`, `cleanBill()`, `normalise()` |
+
+## How the app is built
+
+```mermaid
+flowchart TD
+  U[Tap] --> A[app.js: screens]
+  A -->|change| S[(One state object)]
+  S --> C[core.js: litres, bills, profit]
+  C --> A
+  S -->|save| P[accounts.js: this phone]
+  A --> W[bill link, picture, Excel]
+```
+
+One loop: a tap changes the state, the state is saved, the screen is drawn again from the state. Totals are always calculated, never stored, so they cannot disagree with the entries.
+
+| Part | Job | Why it is separate |
+|---|---|---|
+| `core.js` | Dates, bills, farm balance, combined profit | No screens or storage, so it can be tested and later reused on a server |
+| `app.js` | Screens, navigation, undo | The only file that touches the page |
+| `accounts.js` | People, PINs, saving | A server login should replace this file, not the screens |
+| `bill-image.js` | Bill as a picture | Works without a server |
+| `i18n.js` | English and Urdu text | Translators touch only this |
+| `demo.js` | Sample data | Shows the app without real customers |
+| `index.html`, `styles.css` | Shell, loading screen, look | |
+| `sw.js`, `manifest.webmanifest` | Offline use and installing | |
+| `tests/` | `node --test tests/core.test.js` | Wrong bills would lose trust quickly |
+| `brand/` | Logos, posts, brand and social guides | Not used by the app |
+
+### What is stored on the phone
+
+| Key | Holds |
+|---|---|
+| `dairytrio.people` | Accounts: name, number, roles, hashed PIN |
+| `dairytrio.data.<id>` | One person's registers for all their roles |
+| `dairytrio.session`, `.lang`, `.look` | Who is logged in, language, light or dark |
+
+Inside a person's data, a delivery is stored under `house|date|shift|milk` as `{ qty, rate }`.
+100 houses for one year is about 1.7 MB. Browsers usually allow about 5 MB, so a large round has two to three years before it must move to a bigger store.
+
+## Accounts and links
+
+| Page | Address | Colour |
+|---|---|---|
+| Farm | `/#farm` | Green |
+| Rider | `/#rider` | Red |
+| Home | `/#home` | Blue |
+
+The mobile number is the person. Using the same number and PIN on a second page joins the two registers under one login, with a switch at the top.
+With farm and round joined, "Send to my round" writes the milk on both sides once, and "Both" shows one profit.
+
+PINs are 6 digits. Accounts made earlier with 4 digits still open, and are then asked for a new PIN. It can also be changed in **Menu → Change PIN**.
+
+**What the PIN does not do.** It keeps other people using the phone out of your screens. The data is not encrypted, and "Forgot PIN" only asks for
+the number, because there is no server to send a code. Accounts exist only on the phone where they were made.
+
+## Run it
+
+- **On a computer:** `python -m http.server 8000`, then open http://localhost:8000. Add `?demo` for sample data that is never saved.
+- **On phones:** the app needs an HTTPS address. Put this folder on GitHub Pages or Netlify, open the link in Chrome on Android, then menu → **Add to Home screen**. After the first open it works without internet.
+- **Choose the final web address before real testing.** Data belongs to the address, so moving to a new one starts with an empty register.
+
+## Two open copies, and the backup reminder
+
+**Two open copies** (a browser tab and the installed app, for example) share one register. Saving used to replace the whole register, so the older copy could wipe the newer one's marks. Now each copy remembers what it last saw. Before writing, it combines its own changes with anything written since (`merge` in `core.js`). *Why:* a lost mark means a wrong bill. If both copies change the very same mark, the latest save wins. Undo takes back only your own action. This does not sync two phones.
+
+**Backup reminder:** shown when the last backup is 7 or more days old, or a week after the first record if there is none. "Later" hides it until the next day. *Why:* the register exists only on that phone, and people rarely open the menu to protect it.
+
+## Tell testers
+
+- Data stays on that phone only. Clearing Chrome data or removing the app can erase it.
+- Tap **Back up** when the weekly reminder appears (or Menu → Save a backup).
+- Use the app in one place: the installed app or a Chrome tab, not both at once.
+- The bill link contains the name, litres and amounts, so send it only to that house.
+- Keep the paper register alongside for the first month.
+
+## Changing the code
+
+- After editing files, raise `CACHE` in `sw.js` (v9 → v10).
+- Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
+- Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
+- Data from version 1 is converted by the first account made on the phone, and the old copy is kept.
+
+## Logo and loading screen
+
+`icons/logo.svg` shows the farm's can, the rider's bottle and the home's glass, all cut by one line: three people, one true amount.
+One colour: `#7a1f2b` on light, white on dark. `icons/logo-full.png` has the name beside it.
+On loading, milk rises in each of the three until they stand at the same level. It takes about four seconds, plays once per visit, and a tap skips it.
+
+## More
+
+[PLAN.md](PLAN.md): phases and launch checklist. [RESEARCH.md](RESEARCH.md): competitors and design reasons. [brand/BRAND.md](brand/BRAND.md): how it should look and sound.
+Fonts: Anek Latin and Noto Nastaliq Urdu, SIL Open Font License (see `fonts/`). The Urdu text is a first draft and needs a native reader.
