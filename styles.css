@@ -21,12 +21,13 @@ h2, h3, p { margin:0; } h2 { font-size:24px; font-weight:700; line-height:1.25; 
 small { font-size:15px; color:var(--soft); font-weight:450; }
 .i { width:24px; height:24px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; flex:none; }
 
-header { display:flex; gap:4px; align-items:center; background:var(--cover); color:var(--cover-ink); padding:6px 16px; padding-top:calc(6px + env(safe-area-inset-top)); position:sticky; top:0; z-index:5; }
-header h1 { font-size:25px; font-weight:700; margin:0; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+header { display:flex; flex-wrap:wrap; gap:4px; align-items:center; background:var(--cover); color:var(--cover-ink); padding:6px 16px; padding-top:calc(6px + env(safe-area-inset-top)); position:sticky; top:0; z-index:5; }
+header h1 { font-size:25px; font-weight:700; margin:0; flex:1 0 auto; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #mark { width:42px; margin-inline-end:6px; flex:none; } #mark svg { display:block; } #back { margin-inline-start:-12px; width:44px; } #look { width:44px; padding:0; }
 [dir=rtl] #back .i, [dir=rtl] .sheet-head .i { transform:scaleX(-1); }
 @media (max-width:359px) { header { padding-inline:12px; } header h1 { font-size:20px; } header button { padding:0 6px; font-size:16px; } }
 header button { padding:0 10px; font-weight:600; }
+@media (max-width:420px) { header { padding-inline:12px; } header button { padding:0 6px; } }
 #banner:not(:empty) { display:flex; align-items:center; gap:12px; justify-content:space-between; background:var(--now); padding:4px 16px; font-size:16px; }
 #banner button { font-weight:700; text-decoration:underline; flex:none; min-height:44px; }
 #banner .acts { display:flex; gap:16px; flex:none; }
@@ -49,14 +50,14 @@ nav button[aria-current] { color:var(--tint); box-shadow:inset 0 4px var(--tint)
 .empty { color:var(--soft); text-align:center; padding:28px 12px; }
 
 .stepper { display:flex; align-items:center; justify-content:space-between; font-size:20px; margin:0 -12px; } [dir=rtl] .stepper .i { transform:scaleX(-1); }
-.seg { display:flex; border:2px solid var(--soft); border-radius:6px; overflow:hidden; margin:8px 0; }
-.seg button { flex:1; font-weight:650; padding:2px 6px; font-size:17px; } .seg button + button { border-inline-start:1px solid var(--rule); }
+.seg { display:flex; flex-wrap:wrap; gap:1px; background:var(--rule); border:2px solid var(--soft); border-radius:6px; overflow:hidden; margin:8px 0; }
+.seg button { flex:1; min-width:max-content; background:var(--paper); font-weight:650; padding:2px 6px; font-size:17px; }
 .seg button[aria-pressed=true] { background:var(--ink-bg); color:var(--ink); font-weight:750; box-shadow:inset 0 -3px var(--ink); }
 
 .canbox { display:flex; gap:20px; align-items:center; margin:16px 0; } .canbox > div { flex:1; }
 .can { width:92px; flex:none; } .can .steel { fill:var(--steel); opacity:.45; } .can .milk { fill:var(--milk); } .can .edge { fill:none; stroke:var(--edge); stroke-width:3; stroke-linejoin:round; }
 @media (prefers-reduced-motion:no-preference) { .can .milk { transition:all .3s; } }
-.lines { margin:0; } .lines div { display:flex; justify-content:space-between; gap:12px; border-bottom:1px solid var(--rule); padding:7px 0; } .lines dd { margin:0; font-weight:650; text-align:end; }
+.lines { margin:0; } .lines div { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 12px; border-bottom:1px solid var(--rule); padding:7px 0; } .lines dd { margin:0; margin-inline-start:auto; font-weight:650; text-align:end; }
 .lines .strong { font-weight:750; font-size:20px; } .lines .strong dd { font-weight:750; }
 
 /* The page: blue rules under each row, red margin after the serial number. */
@@ -75,7 +76,7 @@ nav button[aria-current] { color:var(--tint); box-shadow:inset 0 4px var(--tint)
 .cover { background:var(--cover); color:#fff; margin:-8px -16px 0; padding:20px 16px 26px; display:flex; align-items:center; gap:18px; } .cover h2 { font-size:30px; } .cover .can { width:74px; } .cover .can .edge { stroke:#fff; } .cover .can .milk { fill:#fff; }
 .start { text-align:center; padding:40px 0; } .start p { margin:12px 0; font-size:20px; }
 .tools { display:flex; gap:8px; margin:10px 0; } .tools input { flex:1; min-width:0; } .toggle { border:2px solid var(--soft); border-radius:6px; padding:0 12px; font-weight:650; flex:none; } .toggle[aria-pressed=true] { background:var(--ink-bg); border-color:var(--ink); color:var(--ink); }
-.headline { display:flex; justify-content:space-between; align-items:baseline; gap:12px; padding:14px 0; font-weight:650; } .headline strong { font-size:32px; font-weight:750; }
+.headline { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:baseline; gap:0 12px; padding:14px 0; font-weight:650; } .headline strong { margin-inline-start:auto; font-size:32px; font-weight:750; }
 .records { list-style:none; padding:0; margin:0; } .records li { display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--rule); min-height:56px; } .records span { flex:1; } .records small { display:block; } .records b { font-weight:700; text-align:end; }
 
 /* The full register: sticky header row and name column, like a frozen Excel pane. */
@@ -106,7 +107,7 @@ label input:not([type=checkbox]), label select { display:block; width:100%; } in
 .three { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; } .three input { width:100%; }
 .chips { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; } .chips button { border:2px solid var(--rule); border-radius:6px; font-weight:700; color:var(--ink); }
 .bigqty { display:flex; align-items:center; justify-content:center; gap:8px; margin:8px 0; } .bigqty input { width:120px; font-size:44px; text-align:center; border-color:transparent !important; border-bottom-color:var(--ink) !important; border-radius:0; padding:0; } .bigqty .iconbtn { border:2px solid var(--soft); border-radius:50%; width:54px; height:54px; }
-.plan { display:grid; grid-template-columns:1fr 1fr 48px; gap:6px 8px; border-bottom:1px solid var(--rule); padding:10px 0; align-items:end; } .plan label { margin:0; } .plan .iconbtn { grid-column:3; grid-row:1; }
+.plan { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; border:2px solid var(--rule); border-radius:10px; padding:10px; margin:0 0 10px; align-items:end; } .plan > * { min-width:0; } .plan select { width:100%; } .plan:only-child .iconbtn { display:none; } .plan label { margin:0; } .plan .iconbtn { grid-column:1 / -1; grid-row:1; justify-self:end; margin:-8px -8px -8px 0; } [dir=rtl] .plan .iconbtn { margin:-8px 0 -8px -8px; }
 
 dialog { width:100%; max-width:560px; max-height:92dvh; margin:auto auto 0; border:0; border-radius:14px 14px 0 0; padding:0 16px calc(16px + env(safe-area-inset-bottom)); background:var(--paper); color:var(--text); } dialog::backdrop { background:#10141bb0; }
 .sheet-head { display:flex; gap:4px; align-items:center; position:sticky; top:0; background:var(--paper); z-index:2; padding:10px 0; border-bottom:2px solid var(--margin); margin-bottom:8px; } .sheet-head p { color:var(--soft); font-size:16px; } .sheet-head .iconbtn { margin-inline-start:-12px; }
@@ -132,3 +133,10 @@ dialog { width:100%; max-width:560px; max-height:92dvh; margin:auto auto 0; bord
 bdi { white-space:nowrap; }
 /* The start page already shows the logo and name large. */
 body:has(.brand) #mark, body:has(.brand) #title { visibility:hidden; }
+/* 1: date boxes. iPhones size them their own way unless the native look is removed, and on a phone
+   two dates, or a date beside another field, get a full row each. */
+input[type=date] { -webkit-appearance:none; appearance:none; min-width:0; max-width:100%; min-height:48px; }
+input[type=date]::-webkit-date-and-time-value { text-align:start; min-height:1.4em; }
+@media (max-width:479px) { .two:has(input[type=date]) { grid-template-columns:minmax(0,1fr); gap:0; } }
+/* 4: in Urdu, an English name must be cut at its end, not its beginning. */
+[dir=rtl] .grid th button { text-align:right; }

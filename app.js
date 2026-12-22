@@ -353,7 +353,7 @@
     el.innerHTML = `${monthStepper()}<div class="grid" tabindex="0"><table><thead><tr><th>${t('name')}</th>
       ${dates.map((k) => `<th class="${k === now ? 'now' : ''}">${Number(k.slice(8))}<small>${weekday(k)}</small></th>`).join('')}
       <th>${t('litres')}</th><th>${t('rs')}</th></tr></thead><tbody>
-      ${rows.map((c) => `<tr><th><button data-acc="${c.id}">${esc(c.name)}</button></th>${dates.map((k) => {
+      ${rows.map((c) => `<tr><th><button dir="auto" data-acc="${c.id}">${esc(c.name)}</button></th>${dates.map((k) => {
         const v = cells[c.id + '|' + k], due = k <= now && c.active && C.isDue(c, k);
         return `<td class="${k === now ? 'now' : ''} ${v === 0 ? 'no' : ''}">${k > now ? '' : `<button data-cell="${c.id}|${k}" aria-label="${esc(c.name)} ${Number(k.slice(8))}">${v === undefined ? (due ? '<i class="gap"></i>' : '') : v || '✕'}</button>`}</td>`;
       }).join('')}<td class="sum">${num(st[c.id].litres)}</td><td class="sum">${num(st[c.id].amount)}</td></tr>`).join('')}
