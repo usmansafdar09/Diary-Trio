@@ -397,6 +397,8 @@
     return `<h3>${t('payments')}</h3>${recordList(rows)}`;
   };
 
+  // Off for now: the WhatsApp bill goes out as plain text. Set to true to add the compare link again.
+  const BILL_LINK = false;
   function houseAccount(c0) {
     const c = house(c0.id);
     if (!c) return;                                       // an undo may have removed the house
@@ -405,7 +407,7 @@
     entriesOf(c.id).forEach((e) => { if (C.monthOf(e.date) === month) { const d = Number(e.date.slice(8)); days[d] = C.round2((days[d] || 0) + e.qty); } });
     const link = `${location.href.split('#')[0]}#b=${C.encodeBill({ from: S.name, to: c.name, month, days, amount: st.amount, previous: st.previous, paid: st.paid, due: st.due })}`;
     const message = [c.name, niceMonth(month), `${t('daysMilk')}: ${st.days}`, `${t('litres')}: ${num(st.litres)}`, `${t('thisMonth')}: ${moneyText(st.amount)}`,
-      `${t('previous')}: ${moneyText(st.previous)}`, `${t('paid')}: ${moneyText(st.paid)}`, `*${t('due')}: ${moneyText(st.due)}*`, '', t('checkLink'), link].join('\n');
+      `${t('previous')}: ${moneyText(st.previous)}`, `${t('paid')}: ${moneyText(st.paid)}`, `*${t('due')}: ${moneyText(st.due)}*`, ...(BILL_LINK ? ['', t('checkLink'), link] : [])].join('\n');
     openSheet(esc(c.name), niceMonth(month), `${lines(billRows(st, month))}
       <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(message)}">${t('sendBill')}</a>
       <button class="btn line" data-img>${t('billImage')}</button>
