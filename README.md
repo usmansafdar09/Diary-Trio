@@ -120,6 +120,10 @@ the number, because there is no server to send a code. Accounts exist only on th
 
 **Backup reminder:** shown when the last backup is 7 or more days old, or a week after the first record if there is none. "Later" hides it until the next day. *Why:* the register exists only on that phone, and people rarely open the menu to protect it.
 
+## Small screens
+
+On phones, a date field takes a full row, and each milk line in the house form has its own box. Choice buttons, titles and long amounts wrap instead of being cut off. *Why:* phones draw date fields at different widths, and many people set large text. Checked in Chrome's engine at 320 to 393 px; an iPhone still needs a real-device check.
+
 ## Tell testers
 
 - Data stays on that phone only. Clearing Chrome data or removing the app can erase it.
@@ -130,7 +134,7 @@ the number, because there is no server to send a code. Accounts exist only on th
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v9 → v10).
+- After editing files, raise `CACHE` in `sw.js` (v10 → v11).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.
