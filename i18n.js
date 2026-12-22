@@ -103,7 +103,7 @@ const STRINGS = {
   agree: ['Both records match.', 'دونوں حساب برابر ہیں۔'], differ: ['days are different', 'دن مختلف ہیں'],
   useRider: ['Use rider\'s', 'اس کا مانیں'], askRider: ['Ask rider on WhatsApp', 'واٹس ایپ پر پوچھیں'],
   askText: ['Please check these days:', 'براہ کرم یہ دن دیکھ لیں:'],
-  noBill: ['When your rider sends the bill link, open it here to compare day by day.', 'جب دودھ والا بل کا لنک بھیجے تو اسے کھولیں، ہر دن کا حساب مل جائے گا۔'],
+  noBill: ['Comparing with your rider’s bill will come later.', 'دودھ والے کے بل سے ملانے کی سہولت بعد میں آئے گی۔'],
   gotBill: ['Bill received', 'بل آیا ہے'], addBill: ['Compare with my record', 'اپنے حساب سے ملائیں'],
   badLink: ['This bill link is damaged. Ask the rider to send it again.', 'یہ لنک خراب ہے۔ دوبارہ منگوائیں۔'],
   // menu

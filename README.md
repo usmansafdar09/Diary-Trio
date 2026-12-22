@@ -124,17 +124,20 @@ the number, because there is no server to send a code. Accounts exist only on th
 
 On phones, a date field takes a full row, and each milk line in the house form has its own box. Choice buttons, titles and long amounts wrap instead of being cut off. *Why:* phones draw date fields at different widths, and many people set large text. Checked in Chrome's engine at 320 to 393 px; an iPhone still needs a real-device check.
 
+## Bill link (switched off)
+
+The WhatsApp bill is plain text for now. The day-by-day compare link is built but not sent: set `BILL_LINK` to `true` in `app.js` to bring it back. Links that were already sent still open. *Why a switch and not deleted code:* it is wanted again later.
+
 ## Tell testers
 
 - Data stays on that phone only. Clearing Chrome data or removing the app can erase it.
 - Tap **Back up** when the weekly reminder appears (or Menu → Save a backup).
 - Use the app in one place: the installed app or a Chrome tab, not both at once.
-- The bill link contains the name, litres and amounts, so send it only to that house.
 - Keep the paper register alongside for the first month.
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v10 → v11).
+- After editing files, raise `CACHE` in `sw.js` (v11 → v12).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.
