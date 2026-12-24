@@ -144,6 +144,14 @@ Menu, **Show milk in**. Many customers buy "a kilo" and mean a litre, so the cho
 - **Delete account** asks for the PIN, offers a backup, and removes that account's records from this phone, including the pre-account register it took over. It cannot reach backup files or messages already sent.
 - `LEGAL-BRIEF.md` and `SECURITY-BRIEF.md` are what to hand a lawyer and a security tester.
 
+## Online sharing
+
+Setup is in `SUPABASE-SETUP.md`. `config.js` holds the two settings, `cloud.js` does the talking, `supabase/schema.sql` holds the tables and access rules.
+
+- **Why the rider's phone stays in charge:** he is the person at the door. Online holds a copy of each shared house that only he can write. A home can read it and send requests; nothing changes until he accepts.
+- **Why a whole copy and not single entries:** edits, undo and days without signal all come out right by sending the latest copy again.
+- **Why no Supabase library:** a few plain web requests keep the app small and able to open offline.
+
 ## Tell testers
 
 - Data stays on that phone only. Clearing Chrome data or removing the app can erase it.
@@ -153,7 +161,7 @@ Menu, **Show milk in**. Many customers buy "a kilo" and mean a litre, so the cho
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v12 → v13).
+- After editing files, raise `CACHE` in `sw.js` (v13 → v14).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.

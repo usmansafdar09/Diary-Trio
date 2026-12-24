@@ -1,7 +1,7 @@
 # Dairy Trio: brief for a security tester
 
 ## Scope
-Static web app (plain HTML, CSS, JavaScript) with a service worker. No server code. Test your own copy with made-up data only.
+Static web app (plain HTML, CSS, JavaScript) with a service worker, and optional sharing through Supabase (`cloud.js`, `supabase/schema.sql`). Test your own copy and your own Supabase project with made-up data only.
 
 ## Where things are
 - `accounts.js`: sign-up, PIN hashing (PBKDF2-SHA-256, 150,000 rounds), lock after 5 wrong tries, account deletion.
@@ -14,6 +14,7 @@ Static web app (plain HTML, CSS, JavaScript) with a service worker. No server co
 - The PIN is a screen lock only. A 6-digit hash can be guessed offline.
 - "Forgot PIN" resets with just the mobile number.
 - No Content Security Policy.
+- Online sign-in is phone number and 6-digit PIN, with numbers not verified. Sessions are kept in `localStorage`.
 - Incoming bill links are still accepted, although the app no longer sends them.
 
 ## Please check
@@ -21,4 +22,4 @@ Static web app (plain HTML, CSS, JavaScript) with a service worker. No server co
 2. Formula injection in the Excel (CSV) export.
 3. Service worker caching and update behaviour on a shared domain (`github.io`).
 4. Whether deleting an account leaves readable data behind.
-5. What must change before any server or sync is added.
+5. Row Level Security: can any user read or change another's shares or requests? Can join codes or PINs be guessed?

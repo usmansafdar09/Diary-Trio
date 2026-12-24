@@ -155,6 +155,19 @@
       return cleanBill(JSON.parse(new TextDecoder().decode(Uint8Array.from(s, (c) => c.charCodeAt(0)))));
     } catch { return null; }
   }
+  // What a home may see of its own account: this month and the two before. Nothing about anyone else.
+  function houseBook(S, id, month) {
+    const c = S.customers.find((x) => x.id === id);
+    if (!c) return null;
+    const entries = Object.entries(S.entries).filter(([k]) => k.startsWith(id + '|')).map(([k, e]) => ({ date: k.split('|')[1], ...e }));
+    const payments = S.payments.filter((p) => p.cid === id);
+    const months = [0, -1, -2].map((n) => addMonths(month, n)).map((m) => {
+      const st = statement(entries, payments, m), days = {};
+      for (const e of entries) if (monthOf(e.date) === m) { const d = Number(e.date.slice(8)); days[d] = round2((days[d] || 0) + e.qty); }
+      return { from: S.name, to: c.name, month: m, days, amount: st.amount, previous: st.previous, paid: st.paid, due: st.due };
+    }).filter((b) => Object.keys(b.days).length || b.due || b.paid);
+    return { v: 1, months };
+  }
   // mine: {date: {qty}}. Reports every day where the two records disagree.
   function compareBill(mine, bill) {
     return monthDates(bill.month).flatMap((date, i) => {
@@ -313,7 +326,7 @@
 
   const api = { dateKey, monthOf, parseKey, daysInMonth, monthDates, addMonths, addDays, round2,
     isAway, isDue, unmarkedDays, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
-    encodeBill, decodeBill, compareBill, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
+    encodeBill, decodeBill, cleanBill, houseBook, compareBill, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;
 })(this);

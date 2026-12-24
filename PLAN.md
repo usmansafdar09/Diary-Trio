@@ -51,7 +51,9 @@ At month end nobody is sure how many days there were, how many were skipped, or 
 - [ ] Urdu approved by a native reader, and by a rider.
 
 **For a public launch**
-- [ ] Server accounts and sync, with real PIN recovery (Phase 2).
+- [x] Online sharing between rider and home (opt-in).
+- [ ] Farm link (planned for 11 January 2027).
+- [ ] Verified phone numbers (SMS) and real PIN recovery, before marketing.
 - [ ] History of every edit and deletion: who, when, old value. Bills are money.
 - [ ] Closed months, so an old bill cannot change after it is paid.
 - [ ] Row-level access rules, tested by trying to read another person's data.

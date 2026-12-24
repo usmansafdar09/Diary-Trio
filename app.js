@@ -38,7 +38,7 @@
     grouped = null;
     if (demo || !person || !A.get(person.id)) return;
     mergeOthers();
-    try { A.save(person.id, S); seen = A.raw(person.id); } catch { toast(t('saveFailed')); }
+    try { A.save(person.id, S); seen = A.raw(person.id); syncSoon(); } catch { toast(t('saveFailed')); }
   }
   // Every change goes through here: act at once, then offer Undo.
   // Quicker on a doorstep than an "Are you sure?" before each tap.
@@ -247,6 +247,7 @@
         <button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button></div></section>
       ${loaded && given > loaded ? `<p class="note danger">${t('overCan')}</p>` : ''}
       ${date === today() && awayToday().length ? `<button class="textbtn" data-away>${t('awayPop')}: ${awayToday().length}. ${t('check')}</button>` : ''}
+      ${asks.length && online() ? `<button class="textbtn" data-asks>${t('asksTitle')}: ${asks.length}. ${t('check')}</button>` : ''}
       <div class="tools"><input type="search" placeholder="${t('search')}" aria-label="${t('search')}" value="${esc(view.q)}">
         <button class="toggle" data-left aria-pressed="${view.left}">${t('remaining')} <b>${open.length}</b></button></div>
       <ol class="page">${shown.map((s) => `<li class="${s.due || s.marks.some((m) => m.entry) ? '' : 'faded'}">
@@ -266,6 +267,7 @@
     on(el, '[data-shift]', (b) => { view.shift = b.dataset.shift; render(); });
     on(el, '[data-left]', () => { view.left = !view.left; render(); });
     on(el, '[data-away]', () => checkAway());
+    on(el, '[data-asks]', checkAsks);
     on(el, '[type=search]', (i) => {
       view.q = i.value; render();
       const n = $('[type=search]', el); n.focus(); n.setSelectionRange(n.value.length, n.value.length);
@@ -415,8 +417,10 @@
     openSheet(esc(c.name), niceMonth(month), `${lines(billRows(st, month))}
       <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(message)}">${t('sendBill')}</a>
       <button class="btn line" data-img>${t('billImage')}</button>
+      ${CL.ready && person ? `<button class="btn line" data-share>${t('shareHome')}</button>` : ''}
       ${payRecords(S.payments.filter((p) => p.cid === c.id))}${payForm(st.due)}`, (el) => {
       wirePay(el, () => S.payments, { cid: c.id }, () => houseAccount(c));
+      on(el, '[data-share]', () => shareHouse(c));
       on(el, '[data-img]', async () => {
         const plain = billRows(st, month).slice(1, -1).map(([l, v]) => [l, String(v).replace(/<[^>]+>/g, '')]);
         // Canvas does not wait for web fonts by itself.
@@ -643,6 +647,7 @@
         : `<h2>${t('cameQ')}</h2>${due ? '' : `<p>${t('notDueMe')}</p>`}
         <button class="btn" data-yes>${t('came')} (${lit(S.me.qty)})</button>
         <div class="two"><button class="btn line danger" data-no>${t('notCame')}</button><button class="btn line" data-change>${t('change')}</button></div>`}</section>
+      ${joined.length && S.me.bills[C.monthOf(now)]?.days[Number(now.slice(8))] !== undefined ? `<p class="note ok">${t('riderToday')}: ${S.me.bills[C.monthOf(now)].days[Number(now.slice(8))] ? lit(S.me.bills[C.monthOf(now)].days[Number(now.slice(8))]) : t('noMilk')}</p>` : ''}
       ${gaps.length ? `<h3>${t('forgot')} (${gaps.length})</h3><ul class="page plain">${gaps.map((k) => `<li><button class="who" data-day="${k}"><b>${niceDate(k)}</b></button>
         <span class="pair"><button class="mark" data-gap="${k}">${lit(S.me.qty)}</button><button class="mark no" data-gapno="${k}">${t('noMilk')}</button></span></li>`).join('')}</ul>`
         : `<p class="note ok">${t('allMarked')}</p>`}<button class="btn line" data-nothome>${t('notHome')}</button>${settingsLine()}`;
@@ -677,16 +682,17 @@
     const show = (v) => (v === null ? '–' : v === 0 ? t('noMilk') : lit(v));
     const ask = [t('askText'), niceMonth(view.month), ...diffs.map((d) => `${Number(d.date.slice(8))}: ${t('rider')} ${d.rider ?? '-'}, ${t('me')} ${d.mine ?? '-'}`)].join('\n');
     el.innerHTML = `${monthStepper()}
-      <h3>${t('riderBill')}</h3>${!bill ? `<p class="note">${t('noBill')}</p>` : `
+      <h3>${t('riderBill')}</h3>${!bill ? `<p class="note">${t(CL.ready ? 'joinHint' : 'noBill')}</p>` : `
         ${lines([[t('litres'), num(sum(Object.values(bill.days), (x) => x))], [t('previous'), money(bill.previous)], [t('paid'), money(bill.paid)], [t('due'), money(bill.due), 'strong']])}
         ${diffs.length ? `<p class="note danger">${diffs.length} ${t('differ')}</p>
         <table class="diff"><thead><tr><th>${t('date')}</th><th>${t('rider')}</th><th>${t('me')}</th><th></th></tr></thead><tbody>${diffs.map((d) => `<tr><th>${niceDate(d.date)}</th><td>${show(d.rider)}</td><td>${show(d.mine)}</td>
           <td><button class="textbtn" data-use="${d.date}">${t('useRider')}</button></td></tr>`).join('')}</tbody></table>
-        <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(ask)}">${t('askRider')}</a>` : `<p class="note ok">${t('agree')}</p>`}`}
+        <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(ask)}">${t('askRider')}</a>${joined.length && online() ? `<button class="btn line" data-differs>${t('tellDiffers')}</button>` : ''}` : `<p class="note ok">${t('agree')}</p>`}`}
       <h3>${t('myRecord')}</h3>${lines(billRows(st, view.month))}${payRecords(S.me.payments)}${payForm(0)}`;
     wireSteppers(el);
     on(el, '[data-use]', (b) => markMine(b.dataset.use, { qty: bill.days[Number(b.dataset.use.slice(8))] || 0, rate: S.me.entries[b.dataset.use]?.rate || S.me.rate }));
     wirePay(el, () => S.me.payments, {});
+    on(el, '[data-differs]', () => sendAsk('differs', diffs[0].date, diffs[diffs.length - 1].date, ask));
   }
 
   function receiveBill() {
@@ -748,8 +754,14 @@
     const message = (from, to) => `${t('awayMsg')}\n${t('from')}: ${niceDate(from)}\n${t('to')}: ${niceDate(to)}`;
     const link = (from, to) => 'https://wa.me/?text=' + encodeURIComponent(message(from, to));
     openSheet(t('notHome'), t('notHomeHint'), `<form><div class="two">${dateField(t('from'), 'from', today())}${dateField(t('to'), 'to', today())}</div></form>
+      ${joined.length && online() ? `<button class="btn" data-send>${t('sendRider')}</button>` : ''}
       <a class="btn wa" target="_blank" rel="noopener" href="${link(today(), today())}">${t('tellRider')}</a>`, (el) => {
       const form = $('form', el), wa = $('a.wa', el);
+      on(el, '[data-send]', () => {
+        const from = f(form, 'from').value, to = f(form, 'to').value;
+        if (!from || !to || to < from) { toast(t('badDates')); return; }
+        sendAsk('away', from, to, '');
+      });
       form.addEventListener('input', () => {
         const from = f(form, 'from').value, to = f(form, 'to').value, ok = from && to && to >= from;
         if (ok) wa.href = link(from, to); else wa.removeAttribute('href');
@@ -770,10 +782,145 @@
       on(el, 'form', async (form, e) => {
         e.preventDefault();
         if (!await checkPin(A.get(person.id), f(form, 'cur'))) return;
+        // Online first: if that fails, nothing is removed, so no copy is left behind unnoticed.
+        if (CL.session(person.id)) { try { await CL.deleteMe(person.id); } catch { toast(t('noSignal')); return; } }
         A.remove(person.id);
         sheet.close(); logout(); toast(t('delDone'));
       }, 'submit');
     }, openMenu);
+  }
+
+  /* ---------- online sharing ---------- */
+  // The rider's phone stays the register. Online only holds a copy for each shared house,
+  // and anything a home sends is a request that the rider accepts or refuses.
+  const CL = createCloud(window.DAIRY_CONFIG, store);
+  const online = () => CL.ready && !demo && !!person && !!CL.session(person.id);
+  let asks = [], houses = [], joined = [], sentAt = 0, syncFailed = false, syncing = false, again = false, syncTimer;
+  const sent = new Map();                                   // what each home already has
+  const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(cloudSync, 1500); };
+  async function cloudSync() {
+    if (!online()) return;
+    if (syncing) { again = true; return; }
+    syncing = true;
+    const id = person.id, same = () => person?.id === id;
+    const seenNow = () => JSON.stringify([asks, joined.map((j) => j.id), S.me.bills]);
+    const was = seenNow();
+    try {
+      const mine = await CL.myHouses(id);
+      for (const h of mine) {
+        if (!same()) return;
+        const book = C.houseBook(S, h.house, C.monthOf(today()));
+        const text = JSON.stringify(book);
+        if (book && sent.get(h.id) !== text) { await CL.send(id, h.id, book); sent.set(h.id, text); }
+      }
+      const waiting = mine.length ? await CL.asks(id) : [];
+      const books = await CL.books(id);
+      if (!same()) return;
+      houses = mine; asks = waiting; joined = books;
+      // Oldest first, so the most recently sent copy wins.
+      let changed = false;
+      for (const row of [...books].reverse()) {
+        for (const raw of row.book?.months || []) {
+          const bill = C.cleanBill(raw);
+          if (bill && JSON.stringify(S.me.bills[bill.month]) !== JSON.stringify(bill)) { S.me.bills[bill.month] = bill; changed = true; }
+        }
+      }
+      if (changed) save();
+      sentAt = Date.now(); syncFailed = false;
+    } catch { syncFailed = true; }
+    finally {
+      syncing = false;
+      const typing = /INPUT|SELECT|TEXTAREA/.test(document.activeElement?.tagName);
+      if (same() && was !== seenNow() && !sheet.open && !typing) render();
+      if (again) { again = false; syncSoon(); }
+    }
+  }
+  addEventListener('online', syncSoon);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(); });
+  setInterval(() => { if (!document.hidden) cloudSync(); }, 60000);
+
+  // Turning it on is a choice, made with the PIN, after reading what goes online.
+  function sharingSheet(parent) {
+    if (!online()) {
+      openSheet(t('sharing'), '', `<p>${t('sharingWhat')}</p><button class="textbtn" data-privacy>${t('privacy')}</button>
+        <form>${pinField(t('curPin'), 'cur')}<button class="btn">${t('turnOn')}</button></form>`, (el) => {
+        on(el, '[data-privacy]', () => openPolicy(() => sharingSheet(parent)));
+        on(el, 'form', async (form, e) => {
+          e.preventDefault();
+          const b = $('.btn', form), p = A.get(person.id);
+          b.disabled = true;
+          try {
+            if (!await checkPin(p, f(form, 'cur'))) return;
+            await CL.connect(p.id, p.phone, f(form, 'cur').value);
+            await cloudSync(); render(); sharingSheet(parent); toast(t('sharingOn'));
+          } catch (err) { toast(t(err.wrongPin ? 'onlineWrongPin' : err.setup ? 'onlineSetup' : 'noSignal')); }
+          finally { b.disabled = false; }
+        }, 'submit');
+      }, parent);
+      return;
+    }
+    const at = sentAt ? new Intl.DateTimeFormat(S.lang === 'ur' ? 'ur-PK' : 'en-GB', { hour: 'numeric', minute: '2-digit' }).format(sentAt) : '';
+    openSheet(t('sharing'), t('sharingOn'), `<p class="note ${syncFailed ? 'danger' : 'ok'}">${syncFailed ? t('notSent') : at ? `${t('lastSent')}: <bdi>${at}</bdi>` : t('sharingOn')}</p>
+      ${roles().includes('delivery') ? `<p>${t('shareHow')}</p>` : ''}
+      ${roles().includes('me') ? `<h3>${t('joinTitle')}</h3>${joined.length ? `<p class="note ok">${t('joinedNote')}</p>` : ''}<form>${field(t('riderCode'), 'code', '', 'text', 'maxlength="12" autocapitalize="characters" autocomplete="off" dir="ltr"')}<button class="btn">${t('join')}</button></form>` : ''}
+      <button class="btn line" data-sync>${t('sendNow')}</button>`, (el) => {
+      on(el, '[data-sync]', async () => { await cloudSync(); sharingSheet(parent); });
+      on(el, 'form', async (form, e) => {
+        e.preventDefault();
+        const code = f(form, 'code').value.trim();
+        if (!code) return;
+        try {
+          if (!await CL.join(person.id, code)) { toast(t('badCode')); return; }
+          await cloudSync(); render(); sharingSheet(parent); toast(t('joinedNote'));
+        } catch { toast(t('noSignal')); }
+      }, 'submit');
+    }, parent);
+  }
+  // Rider: the code that lets one home see its own account.
+  async function shareHouse(c) {
+    const back = () => houseAccount(c);
+    if (!online()) { sharingSheet(back); return; }
+    let h;
+    try { h = await CL.share(person.id, c.id); } catch { toast(t('noSignal')); return; }
+    syncSoon();
+    const message = `${c.name}\n${t('codeMsg')} ${h.code}`;
+    openSheet(t('shareHome'), esc(c.name), `<p class="code" dir="ltr">${esc(h.code)}</p><p class="note">${h.home ? t('homeJoined') : t('codeHow')}</p>
+      <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(message)}">${t('sendCode')}</a>
+      <button class="btn line danger" data-stop>${t('stopShare')}</button>`, (el) => on(el, '[data-stop]', async () => {
+      try { await CL.unshare(person.id, h.id); sent.delete(h.id); houses = houses.filter((x) => x.id !== h.id); back(); toast(t('saved')); }
+      catch { toast(t('noSignal')); }
+    }), back);
+  }
+  // Rider: what homes have asked. Nothing changes until a button here is pressed.
+  function checkAsks() {
+    if (!asks.length) { sheet.close(); return; }
+    const who = (r) => S.customers.find((c) => c.id === r.shares.house);
+    openSheet(t('asksTitle'), t('asksHint'), `<ul class="page plain">${asks.map((r) => `<li class="awayrow">
+        <span class="who"><b>${esc(who(r)?.name || '?')}</b><small>${t(r.kind === 'away' ? 'awayAsk' : 'differsTitle')}: ${niceDate(r.from_date)}${r.to_date !== r.from_date ? ` – ${niceDate(r.to_date)}` : ''}</small>${r.kind === 'differs' ? `<small class="pre">${esc(r.note)}</small>` : ''}</span>
+        ${r.kind === 'differs' && who(r) ? `<button class="btn line" data-open="${r.id}">${t('openDay')}</button>` : ''}
+        <div class="two"><button class="btn line" data-no="${r.id}">${t('refuse')}</button><button class="btn" data-ok="${r.id}">${t(r.kind === 'away' ? 'accept' : 'done')}</button></div></li>`).join('')}</ul>`, (el) => {
+      const reply = async (rid, status, then) => {
+        try { await CL.answer(person.id, rid, status); } catch { toast(t('noSignal')); return; }
+        const r = asks.find((x) => x.id === rid);
+        asks = asks.filter((x) => x.id !== rid);
+        render(); checkAsks(); then?.(r);
+      };
+      on(el, '[data-no]', (b) => reply(b.dataset.no, 'rejected'));
+      on(el, '[data-ok]', (b) => reply(b.dataset.ok, 'done', (r) => {
+        const c = r.kind === 'away' && who(r);
+        if (c) change(`${c.name}: ${t('away')}`, () => Object.assign(house(c.id), { awayFrom: r.from_date, awayTo: r.to_date }), checkAsks);
+      }));
+      on(el, '[data-open]', (b) => {
+        const r = asks.find((x) => x.id === b.dataset.open), c = who(r);
+        const e = entriesOf(c.id).find((x) => x.date === r.from_date) || c.plan[0];
+        editDelivery(c, r.from_date, e.shift, e.milk);
+      });
+    });
+  }
+  // Home: send a request to the rider.
+  async function sendAsk(kind, from, to, note) {
+    try { await CL.ask(person.id, joined[0].id, kind, from, to, note); sheet.close(); toast(t('askSent')); }
+    catch { toast(t('noSignal')); }
   }
 
   /* ---------- menu ---------- */
@@ -790,6 +937,7 @@
       <h3>${t('showIn')}</h3>${seg('unit', ['unitL', 'unitKg'], unit === 'kg' ? 'unitKg' : 'unitL')}
       <h3>${t('backup')}</h3><p class="note">${t('backupHint')}</p><div class="two"><button class="btn line" data-backup>${t('backup')}</button>
       <label class="btn line">${t('restore')}<input type="file" accept=".json,application/json" hidden></label></div>
+      ${CL.ready && person ? `<button class="btn line" data-sharing>${t('sharing')}</button>` : ''}
       <button class="textbtn" data-privacy>${t('privacy')}</button>
       ${person ? `<button class="btn line" data-pin>${t('changePin')}</button><button class="btn line danger" data-out>${t('logout')}</button>
       <button class="textbtn danger" data-delete>${t('delAccount')}</button>` : ''}`, (el) => {
@@ -797,6 +945,7 @@
       on(el, '[data-unit]', (b) => { unit = b.dataset.unit === 'unitKg' ? 'kg' : 'litre'; store.setItem('dairytrio.unit', unit); render(); openMenu(); });
       on(el, '[data-privacy]', () => openPolicy(openMenu));
       on(el, '[data-delete]', deleteAccount);
+      on(el, '[data-sharing]', () => sharingSheet(openMenu));
       on(el, '[data-rate]', () => bulkRate('buffalo', openMenu));
       on(el, '[data-addrole]', (b) => offerRole(b.dataset.addrole, openMenu));
       on(el, '[data-pin]', () => changePin());
@@ -952,7 +1101,9 @@
         e.preventDefault();
         const pin = newPinOf(form); if (!pin) return;
         if (ask && !await checkPin(A.get(person.id), f(form, 'cur'))) return;
-        person = await A.setPin(person.id, pin); sheet.close(); toast(t('saved'));
+        person = await A.setPin(person.id, pin); sheet.close();
+        if (online()) { try { await CL.setPin(person.id, pin); } catch { toast(t('onlinePinOld')); return; } }
+        toast(t('saved'));
       }, 'submit'), ask ? openMenu : null);
   }
   function forgotPin() {
@@ -966,6 +1117,7 @@
   }
 
   function enter(id, role) {
+    asks = []; houses = []; joined = []; sentAt = 0; sent.clear(); syncSoon();
     const lang = S.lang;
     person = A.get(id); demo = false; seen = A.raw(id); S = parsed(seen) || C.blank();
     Object.assign(S, { lang, role });
@@ -973,7 +1125,7 @@
     if (pendingBill) { const b = pendingBill; pendingBill = null; takeBill(b); }
   }
   function logout() {
-    A.logout(); const lang = S.lang; person = null; S = C.blank(); S.lang = lang; view.door = null; view.tab = null; view.q = ''; render();
+    asks = []; houses = []; joined = []; sent.clear(); A.logout(); const lang = S.lang; person = null; S = C.blank(); S.lang = lang; view.door = null; view.tab = null; view.q = ''; render();
   }
   function switchTo(role) { S.role = role; view.tab = null; if (person) A.remember(person.id, role); save(); render(); }
   function offerRole(role, parent) {
