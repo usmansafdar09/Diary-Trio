@@ -152,6 +152,11 @@ Setup is in `SUPABASE-SETUP.md`. `config.js` holds the two settings, `cloud.js` 
 - **Why a whole copy and not single entries:** edits, undo and days without signal all come out right by sending the latest copy again.
 - **Why no Supabase library:** a few plain web requests keep the app small and able to open offline.
 
+## Watchdog
+
+`.github/workflows/watchdog.yml` checks the website and database daily and fails loudly if either is down.
+**Why:** free Supabase projects can pause when unused, and testers may not report an outage. It does not check that entries are correct; that is what testers and the paper register are for.
+
 ## Tell testers
 
 - Data stays on that phone only. Clearing Chrome data or removing the app can erase it.
