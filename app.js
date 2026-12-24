@@ -460,11 +460,14 @@
       .filter((x) => x.c.active || Math.abs(x.st.due) >= 0.5).sort((a, b) => b.st.due - a.st.due);
     const farms = nameAccounts(loadItems(), S.farmPaid);
     const sales = sum(houses, (x) => x.st.amount), bought = sum(inMonth(S.loads), (l) => l.qty * l.rate), costs = sum(inMonth(S.costs), (x) => x.amount);
+    // Only for a rider who buys milk; a farmer's figures are on the farm's Costs screen.
+    const p = C.riderPrices(S, view.month);
     el.innerHTML = `${monthStepper()}
       <div class="headline"><span>${t('toCollect')}</span><strong>${money(sum(houses, (x) => Math.max(0, x.st.due)))}</strong></div>
       ${houses.length ? accountList(houses.map((x) => ({ attr: `data-acc="${x.c.id}"`, name: x.c.name, sub: esc(x.c.area), due: x.st.due }))) : `<p class="empty">${t('noHouses')}</p>`}
       ${farms.length ? `<h3>${t('iOwe')}</h3>${accountList(farms.map((x) => ({ attr: `data-farm="${esc(x.name)}"`, name: x.name, sub: lit(x.st.litres), due: x.st.due })))}` : ''}
       <h3>${t('thisMonth')}</h3>${lines([[t('sales'), money(sales)], [t('bought'), money(-bought)], [t('costs'), money(-costs)], [t('leftOver'), money(sales - bought - costs), 'strong']])}
+      ${p.buy && !roles().includes('farm') ? `<h3>${t('perLitre')}</h3>${lines([[t('avgBuy'), money(p.buy)], ...(p.sell ? [[t('avgSell'), money(p.sell)], [t('margin'), money(p.margin), p.margin < 0 ? 'strong danger' : 'strong']] : [])])}` : ''}
       <button class="btn line" data-cost>${t('addCost')}</button>`;
     wireSteppers(el);
     on(el, '[data-acc]', (b) => houseAccount(house(b.dataset.acc)));
@@ -490,6 +493,24 @@
     });
   }
 
+  /* ---------- price check ---------- */
+  // The seller sets any price. This only points out a price below what the milk costs:
+  // the farm's cost per litre for a farmer, otherwise the last rate paid to a farm.
+  function floorRate() {
+    if (roles().includes('farm')) return { key: 'lowCost', rate: C.farmPrices(S, C.monthOf(today())).cost };
+    const last = S.loads.filter((l) => !l.own).sort((a, b) => a.date.localeCompare(b.date)).pop();
+    return { key: 'lowBuy', rate: last?.rate || 0 };
+  }
+  const lowText = (rate) => { const low = floorRate(); return rate > 0 && rate < low.rate ? `${t(low.key)}: ${money(low.rate)}` : ''; };
+  // Shows the warning under a form while a rate is typed.
+  function watchRates(form, note) {
+    const check = () => {
+      const rates = [...form.querySelectorAll('[name=rate]')].map((i) => Number(i.value)).filter((n) => n > 0);
+      note.innerHTML = rates.length ? lowText(Math.min(...rates)) : '';
+    };
+    form.addEventListener('input', check); check();
+  }
+
   /* ---------- rider: houses ---------- */
   function emptyHouses(el) {
     el.innerHTML = `<div class="start">${can(0.6)}<p>${t('noHouses')}</p><button class="btn" data-add>${t('addHouse')}</button></div>`;
@@ -500,7 +521,8 @@
     el.innerHTML = `<button class="btn" data-add>${t('addHouse')}</button><p class="note">${t('orderHint')}</p>
       <ol class="page">${S.customers.map((c, i) => `<li class="${c.active ? '' : 'faded'}"><span class="no">${i + 1}</span>
         <button class="who" data-id="${c.id}"><b>${esc(c.name)}</b><small>${esc(c.area)}</small>
-        <small>${c.active ? c.plan.map((p) => `${t(p.shift)}: ${lit(p.qty)}${p.milk === 'mix' ? '' : ' ' + t(p.milk)}`).join(', ') : t('stop')}${C.isAway(c, today()) ? `, ${t('away')}` : ''}</small></button>
+        <small>${c.active ? c.plan.map((p) => `${t(p.shift)}: ${lit(p.qty)}${p.milk === 'mix' ? '' : ' ' + t(p.milk)}`).join(', ') : t('stop')}${C.isAway(c, today()) ? `, ${t('away')}` : ''}</small>
+        ${c.active && lowText(Math.min(...c.plan.map((p) => p.rate))) ? `<small class="low">${lowText(Math.min(...c.plan.map((p) => p.rate)))}</small>` : ''}</button>
         <span class="move"><button class="iconbtn" data-move="${i},-1" aria-label="${t('moveUp')}" ${i ? '' : 'disabled'}>${icon('up')}</button>
         <button class="iconbtn" data-move="${i},1" aria-label="${t('moveDown')}" ${i < S.customers.length - 1 ? '' : 'disabled'}>${icon('down')}</button></span></li>`).join('')}</ol>`;
     on(el, '[data-add]', () => editHouse());
@@ -521,11 +543,13 @@
     openSheet(t(c ? 'editHouse' : 'addHouse'), '', `<form>${field(t('name'), 'name', x.name, 'text', 'maxlength="60" autocomplete="off"')}
       ${field(t('area'), 'area', x.area, 'text', 'maxlength="80" autocomplete="off"')}${field(t('phone'), 'phone', x.phone, 'tel', 'maxlength="20" autocomplete="off"')}
       <h3>${t('usual')}</h3><div id="plans">${x.plan.map(planRow).join('')}</div><button type="button" class="textbtn" data-more>${icon('plus')}${t('addMilk')}</button>
+      <p class="note danger" data-low></p>
       <div class="two"><label>${t('freq')}${sel('freq', ['daily', 'alternate'], x.freq)}</label>${dateField(t('startDate'), 'startDate', x.startDate, 'required')}</div>
       <h3>${t('awayTitle')}</h3><div class="two">${dateField(t('from'), 'awayFrom', x.awayFrom)}${dateField(t('to'), 'awayTo', x.awayTo)}</div>
       ${c ? `<label class="check"><input type="checkbox" name="stopped" ${x.active ? '' : 'checked'}> ${t('stop')}</label>` : ''}
       <button class="btn">${t('save')}</button></form>`, (el) => {
       const form = $('form', el), plans = $('#plans', el);
+      watchRates(form, $('[data-low]', el));
       plans.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b && plans.children.length > 1) b.parentNode.remove(); });
       on(el, '[data-more]', () => { if (plans.children.length < 6) plans.insertAdjacentHTML('beforeend', planRow({ milk: 'cow', shift: 'am', qty: 1, rate: x.plan[0].rate })); });
       form.onsubmit = (e) => {
@@ -579,12 +603,12 @@
     on(el, '[data-sale]', () => {
       const all = farmSales().sort((a, b) => a.date.localeCompare(b.date)), last = all[all.length - 1];
       openSheet(t('addSale'), niceDate(view.date), `<form>${nameField(t('buyer'), all.map((s) => s.name))}
-        <div class="two">${numField(t('litres'), 'qty', '')}${numField(t('rate'), 'rate', last?.rate || '')}</div><button class="btn">${t('save')}</button></form>`, (s) => on(s, 'form', (form, e) => {
+        <div class="two">${numField(t('litres'), 'qty', '')}${numField(t('rate'), 'rate', last?.rate || '')}</div><p class="note danger" data-low></p><button class="btn">${t('save')}</button></form>`, (s) => (watchRates($('form', s), $('[data-low]', s)), on(s, 'form', (form, e) => {
         e.preventDefault();
         const name = nameOf(form), qty = name && positive(f(form, 'qty')), rate = qty && positive(f(form, 'rate'));
         if (!rate) return;
         sheet.close(); change(t('saved'), () => { (S.farm.days[view.date] ||= C.emptyDay()).sales.push({ id: uid(), name, qty, rate }); });
-      }, 'submit'));
+      }, 'submit')));
     });
   }
 
@@ -609,7 +633,9 @@
   function screenCosts(el) {
     const days = C.monthDates(view.month).map((k) => C.farmDay(S.farm.days[k]));
     const income = sum(days, (d) => d.income), produced = sum(days, (d) => d.produced), costs = sum(inMonth(S.farm.costs), (c) => c.amount);
+    const p = C.farmPrices(S, view.month, linked());
     el.innerHTML = `${monthStepper()}<div class="headline"><span>${t('costPerL')}</span><strong>${money(produced ? costs / produced : 0)}</strong></div>
+      ${p.sell ? lines([[t('avgSell'), money(p.sell)], ...(p.cost ? [[t('margin'), money(p.margin), p.margin < 0 ? 'strong danger' : 'strong']] : [])]) : ''}
       ${lines([[t('sales'), money(income)], [t('costs'), money(-costs)], [t('leftOver'), money(income - costs), income < costs ? 'strong danger' : 'strong']])}
       <button class="btn" data-cost>${t('addCost')}</button>${costRows(S.farm.costs) || `<p class="empty">${t('noCosts')}</p>`}`;
     wireSteppers(el);
@@ -845,6 +871,32 @@
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(); });
   setInterval(() => { if (!document.hidden) cloudSync(); }, 60000);
 
+  // Notifications for a home. iPhones offer them only to an app added to the Home Screen.
+  const PUSH = 'dairytrio.push';
+  const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const pushOn = () => canPush() && store.getItem(PUSH) === person?.id && Notification.permission === 'granted';
+  async function subscription() { return (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); }
+  async function startPush() {
+    // Ask first: phones only allow the question straight from a tap.
+    if (await Notification.requestPermission() !== 'granted') { toast(t('notifyBlocked')); return false; }
+    const key = await CL.pushKey(), reg = await navigator.serviceWorker.ready;
+    const bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+    await CL.savePush(person.id, sub.toJSON(), S.lang, unit);
+    store.setItem(PUSH, person.id);
+    return true;
+  }
+  async function stopPush(id) {
+    if (!canPush() || store.getItem(PUSH) !== id) return;
+    store.removeItem(PUSH);
+    const sub = await subscription();
+    if (sub) await CL.dropPush(id, sub.endpoint);
+  }
+  const notifyBlock = () => (!roles().includes('me') || !joined.length ? ''
+    : !canPush() ? `<p class="note">${t('notifyInstall')}</p>`
+      : pushOn() ? `<p class="note ok">${t('notifyOn')}</p><button class="btn line" data-notify="off">${t('notifyStop')}</button>`
+        : `<button class="btn" data-notify="on">${t('notifyStart')}</button>`);
+
   // Turning it on is a choice, made with the PIN, after reading what goes online.
   function sharingSheet(parent) {
     if (!online()) {
@@ -869,7 +921,15 @@
     openSheet(t('sharing'), t('sharingOn'), `<p class="note ${syncFailed ? 'danger' : 'ok'}">${syncFailed ? t('notSent') : at ? `${t('lastSent')}: <bdi>${at}</bdi>` : t('sharingOn')}</p>
       ${roles().includes('delivery') ? `<p>${t('shareHow')}</p>` : ''}
       ${roles().includes('me') ? `<h3>${t('joinTitle')}</h3>${joined.length ? `<p class="note ok">${t('joinedNote')}</p>` : ''}<form>${field(t('riderCode'), 'code', '', 'text', 'maxlength="12" autocapitalize="characters" autocomplete="off" dir="ltr"')}<button class="btn">${t('join')}</button></form>` : ''}
-      <button class="btn line" data-sync>${t('sendNow')}</button>`, (el) => {
+      ${notifyBlock()}<button class="btn line" data-sync>${t('sendNow')}</button>`, (el) => {
+      on(el, '[data-notify]', async (b) => {
+        b.disabled = true;
+        try {
+          if (b.dataset.notify === 'off') await stopPush(person.id); else if (!await startPush()) return;
+          sharingSheet(parent);
+        } catch { toast(t('notifyFail')); }
+        finally { b.disabled = false; }
+      });
       on(el, '[data-sync]', async () => { await cloudSync(); sharingSheet(parent); });
       on(el, 'form', async (form, e) => {
         e.preventDefault();
@@ -1131,6 +1191,7 @@
     if (pendingBill) { const b = pendingBill; pendingBill = null; takeBill(b); }
   }
   function logout() {
+    if (person && CL.ready) stopPush(person.id).catch(() => {});       // the next person gets no one else's alerts
     asks = []; houses = []; joined = []; sent.clear(); A.logout(); const lang = S.lang; person = null; S = C.blank(); S.lang = lang; view.door = null; view.tab = null; view.q = ''; render();
   }
   function switchTo(role) { S.role = role; view.tab = null; if (person) A.remember(person.id, role); save(); render(); }

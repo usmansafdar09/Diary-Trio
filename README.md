@@ -138,6 +138,9 @@ Menu, **Show milk in**. Many customers buy "a kilo" and mean a litre, so the cho
 - **Home:** **I'm not home** writes a WhatsApp message with the dates and no link. The rider then marks the house away.
 - **Why by WhatsApp:** there is no server, so one phone cannot tell another. With a database the customer's tap would reach the pop-up by itself.
 
+## Prices
+The seller sets any price. A rider who buys sees the average buying rate, selling rate and margin per litre in Khata; a farm sees selling rate against cost per litre on Costs. A price below the floor (cost per litre for a farm, the last rate paid to a farm otherwise) is pointed out on the house and sale forms. *Why warn and not block:* a seller may have a reason, such as a relative or a late payer. Homes never receive buying rates or costs.
+
 ## Privacy and deleting
 
 - The privacy policy is inside the app (Menu, and the sign-up screen) in English and Urdu. It is a draft. If the app starts sending data anywhere, change the policy first.
@@ -151,6 +154,9 @@ Setup is in `SUPABASE-SETUP.md`. `config.js` holds the two settings, `cloud.js` 
 - **Why the rider's phone stays in charge:** he is the person at the door. Online holds a copy of each shared house that only he can write. A home can read it and send requests; nothing changes until he accepts.
 - **Why a whole copy and not single entries:** edits, undo and days without signal all come out right by sending the latest copy again.
 - **Why no Supabase library:** a few plain web requests keep the app small and able to open offline.
+
+## Notifications
+A home with online sharing can ask to be told when the rider writes today's milk. A database job runs each minute and sends only when the total has stayed the same for two minutes, so an undone tap tells nobody. *Why the server sends:* the home's app is usually closed. Setup is in `SUPABASE-SETUP.md`.
 
 ## Watchdog
 
@@ -166,7 +172,7 @@ Setup is in `SUPABASE-SETUP.md`. `config.js` holds the two settings, `cloud.js` 
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v15 → v16).
+- After editing files, raise `CACHE` in `sw.js` (v16 → v17).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.

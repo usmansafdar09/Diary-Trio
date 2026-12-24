@@ -178,6 +178,29 @@
     });
   }
 
+  /* ---------- price per litre ---------- */
+  // 0 means "not enough written yet", so the screens show nothing rather than a wrong figure.
+  const perUnit = (worth, qty) => (qty ? round2(worth / qty) : 0);
+  const total = (list, f) => list.reduce((s, x) => s + f(x), 0);
+  // Rider who buys: what a litre cost, what it sold for, and the difference.
+  function riderPrices(S, month) {
+    const loads = S.loads.filter((l) => !l.own && monthOf(l.date) === month);
+    const given = Object.entries(S.entries).filter(([k]) => monthOf(k.split('|')[1]) === month).map(([, e]) => e);
+    const buy = perUnit(total(loads, (l) => l.qty * l.rate), total(loads, (l) => l.qty));
+    const sell = perUnit(total(given, (e) => e.qty * e.rate), total(given, (e) => e.qty));
+    return { buy, sell, margin: buy && sell ? round2(sell - buy) : 0 };
+  }
+  // Own farm: costs spread over the milk produced, against what outsiders paid per litre.
+  // Milk sent to the own round is not a sale; the houses it reaches are (when "round" is true).
+  function farmPrices(S, month, round) {
+    const days = Object.entries(S.farm.days).filter(([k]) => monthOf(k) === month).map(([, d]) => d);
+    const sold = days.flatMap((d) => d.sales).filter((s) => !s.own);
+    if (round) sold.push(...Object.entries(S.entries).filter(([k]) => monthOf(k.split('|')[1]) === month).map(([, e]) => e));
+    const cost = perUnit(total(S.farm.costs.filter((c) => monthOf(c.date) === month), (c) => c.amount), total(days, (d) => farmDay(d).produced));
+    const sell = perUnit(total(sold, (s) => s.qty * s.rate), total(sold, (s) => s.qty));
+    return { cost, sell, margin: cost && sell ? round2(sell - cost) : 0 };
+  }
+
   /* ---------- stored data ---------- */
   const text = (v, max = 80) => (typeof v === 'string' ? v.slice(0, max) : '');
   const MILKS = ['buffalo', 'cow', 'mix'];
@@ -326,7 +349,7 @@
 
   const api = { dateKey, monthOf, parseKey, daysInMonth, monthDates, addMonths, addDays, round2,
     isAway, isDue, unmarkedDays, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
-    encodeBill, decodeBill, cleanBill, houseBook, compareBill, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
+    encodeBill, decodeBill, cleanBill, houseBook, riderPrices, farmPrices, compareBill, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;
 })(this);
