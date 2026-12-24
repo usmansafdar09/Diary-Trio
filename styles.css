@@ -40,7 +40,7 @@ nav:lang(ur) button, :lang(ur) nav button { line-height:1.7; gap:0; }
 nav button[aria-current] { color:var(--tint); box-shadow:inset 0 4px var(--tint); }
 
 .btn { display:flex; justify-content:center; align-items:center; text-align:center; width:100%; margin:12px 0; padding:6px 12px; background:var(--cover); color:#fff; border:2px solid var(--cover); border-radius:6px; font-weight:700; text-decoration:none; min-height:54px; cursor:pointer; }
-.btn.line { background:none; color:var(--text); border-color:var(--soft); } .btn.line.danger { color:var(--bad); border-color:var(--bad); }
+.btn.line { background:none; color:var(--text); border-color:var(--soft); } .btn.line.danger { color:var(--bad); border-color:var(--bad); } .btn.line.okc { color:var(--ok); border-color:var(--ok); }
 .btn.wa { background:#0b6b4f; border-color:#0b6b4f; }
 .btn:active, .mark:active { transform:translateY(1px); }
 .textbtn { display:inline-flex; align-items:center; gap:6px; color:var(--ink); font-weight:650; padding:0; text-align:start; } .textbtn.center { display:flex; margin:16px auto; }

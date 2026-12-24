@@ -418,10 +418,11 @@
       `${t('previous')}: ${moneyText(st.previous)}`, `${t('paid')}: ${moneyText(st.paid)}`, `*${t('due')}: ${moneyText(st.due)}*`, ...(BILL_LINK ? ['', t('checkLink'), link] : [])].join('\n');
     openSheet(esc(c.name), niceMonth(month), `${lines(billRows(st, month))}
       <button class="btn wa" data-bill>${t('sendBill')}</button>
-      ${CL.ready && person ? `<button class="btn line" data-share>${t('shareHome')}</button>` : ''}
+      ${CL.ready && person ? `<button class="btn line" data-share="${c.id}">${t('shareHome')}</button>` : ''}
       ${payRecords(S.payments.filter((p) => p.cid === c.id))}${payForm(st.due)}`, (el) => {
       wirePay(el, () => S.payments, { cid: c.id }, () => houseAccount(c));
       on(el, '[data-share]', () => shareHouse(c));
+      markJoined(); syncSoon();                                // what is known now, then ask again
       // One send: the picture, with the written bill as its caption. It is drawn as the sheet opens,
       // because phones only allow sharing straight from a tap, with no waiting in between.
       const chat = `https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(message)}`;
@@ -859,6 +860,7 @@
       }
       if (changed) save();
       sentAt = Date.now(); syncFailed = false;
+      markJoined();
     } catch { syncFailed = true; }
     finally {
       syncing = false;
@@ -896,6 +898,16 @@
     : !canPush() ? `<p class="note">${t('notifyInstall')}</p>`
       : pushOn() ? `<p class="note ok">${t('notifyOn')}</p><button class="btn line" data-notify="off">${t('notifyStop')}</button>`
         : `<button class="btn" data-notify="on">${t('notifyStart')}</button>`);
+
+  // Shows on an open account that its home has joined. The sheet is not redrawn, so a payment
+  // being typed in it is left alone.
+  function markJoined() {
+    const b = $('[data-share]', sheet);
+    if (!b) return;
+    const joinedUp = houses.some((h) => h.house === b.dataset.share && h.home);
+    b.classList.toggle('okc', joinedUp);
+    b.innerHTML = joinedUp ? `${icon('check')} ${t('homeOn')}` : t('shareHome');
+  }
 
   // Turning it on is a choice, made with the PIN, after reading what goes online.
   function sharingSheet(parent) {
