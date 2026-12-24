@@ -48,8 +48,16 @@ function createAccounts(store, C) {
     for (const k of ['dairytrio.v2', 'dairytrio.v1']) { const s = C.normalise(read(k, null)); if (s) return s; }
     return null;
   }
+  // Deletes one account and everything kept for it on this phone, including the older
+  // register it took over, which would otherwise stay behind as a second copy.
+  function remove(id) {
+    write(PEOPLE, people().filter((p) => p.id !== id));
+    for (const k of [dataKey(id), 'dairytrio.later.' + id, 'dairytrio.awayseen.' + id]) store.removeItem(k);
+    if (read(SESSION, null)?.id === id) store.removeItem(SESSION);
+    if (store.getItem(CLAIMED) === id) for (const k of ['dairytrio.v1', 'dairytrio.v2', CLAIMED]) store.removeItem(k);
+  }
   return {
-    people, byPhone, signup, verify, setPin, addRoles, oldRegister, get: fresh,
+    remove, people, byPhone, signup, verify, setPin, addRoles, oldRegister, get: fresh,
     claimOld: (id) => store.setItem(CLAIMED, id),
     session: () => { const s = read(SESSION, null); const p = s && fresh(s.id); return p ? { person: p, role: s.role } : null; },
     remember: (id, role) => write(SESSION, { id, role }),

@@ -148,3 +148,16 @@ test('accounts: PIN is hashed, wrong PINs lock, roles link, old register is clai
   assert.ok(A.oldRegister()); A.claimOld(p.id); assert.equal(A.oldRegister(), null);
   assert.equal(C.validPhone('0300123456'), false); assert.equal(C.validPhone('03001234567'), true);
 });
+
+// Deleting must leave nothing of that account behind, and nothing of anyone else's touched.
+test('removing an account clears its records and only its records', () => {
+  const Core = require('../core.js'), createAccounts = require('../accounts.js');
+  const m = new Map();
+  const store = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+  m.set('dairytrio.people', JSON.stringify([{ id: 'a', roles: ['delivery'] }, { id: 'b', roles: ['me'] }]));
+  for (const k of ['dairytrio.data.a', 'dairytrio.later.a', 'dairytrio.awayseen.a', 'dairytrio.data.b', 'dairytrio.v2']) m.set(k, '{}');
+  m.set('dairytrio.claimed', 'a');
+  createAccounts(store, Core).remove('a');
+  assert.deepStrictEqual([...m.keys()].sort(), ['dairytrio.data.b', 'dairytrio.people']);
+  assert.deepStrictEqual(JSON.parse(m.get('dairytrio.people')).map((p) => p.id), ['b']);
+});

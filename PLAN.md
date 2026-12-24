@@ -55,9 +55,10 @@ At month end nobody is sure how many days there were, how many were skipped, or 
 - [ ] History of every edit and deletion: who, when, old value. Bills are money.
 - [ ] Closed months, so an old bill cannot change after it is paid.
 - [ ] Row-level access rules, tested by trying to read another person's data.
-- [ ] Privacy policy, a way to delete an account, and legal advice on storing customers' names and numbers.
+- [x] Draft privacy policy in the app, and account deletion on the phone.
+- [ ] A lawyer's advice on storing customers' names and numbers, and on the policy text (`LEGAL-BRIEF.md`).
 - [ ] Bill links that cannot be altered. Today anyone could edit one.
-- [ ] A Content Security Policy, and an outside security check.
+- [ ] A Content Security Policy, and an outside security check (`SECURITY-BRIEF.md`).
 - [ ] Error reports, so failures are seen without waiting for a complaint.
 - [ ] Browser tests in the repository, run on every push.
 - [ ] Move storage from localStorage to IndexedDB.

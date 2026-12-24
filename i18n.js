@@ -115,6 +115,37 @@ const STRINGS = {
   backupNow: ['Back up', 'بیک اپ'], later: ['Later', 'بعد میں'],
   restored: ['Backup restored', 'بیک اپ واپس آ گیا'], badFile: ['This file is not a Dairy Trio backup.', 'یہ ڈیری ٹریو کا بیک اپ نہیں۔'],
   badNumber: ['Write a number more than zero.', 'صفر سے بڑا عدد لکھیں۔'], needName: ['Write a name.', 'نام لکھیں۔'],
+  // kg or litres
+  showIn: ['Show milk in', 'دودھ کس حساب سے دکھائیں'], unitL: ['Litre', 'لیٹر'], unitKg: ['Kg', 'کلو'],
+  // not at home
+  awayPop: ['Not at home today', 'آج گھر پر نہیں'], awayPopHint: ['Check each house before you ride.', 'نکلنے سے پہلے ہر گھر دیکھ لیں۔'],
+  noEnd: ['No return date', 'واپسی کی تاریخ نہیں'], stillAway: ['Still away', 'ابھی باہر'], cameBack: ['Back, deliver', 'واپس، دودھ دیں'],
+  done: ['Done', 'ٹھیک ہے'], check: ['Check', 'دیکھیں'],
+  notHome: ['I’m not home', 'میں گھر پر نہیں'], notHomeHint: ['Choose the days, then send the message to your rider.', 'دن چنیں، پھر دودھ والے کو پیغام بھیجیں۔'],
+  tellRider: ['Tell my rider on WhatsApp', 'واٹس ایپ پر دودھ والے کو بتائیں'], awayMsg: ['We are not at home. Please do not bring milk.', 'ہم گھر پر نہیں ہوں گے۔ دودھ نہ لائیں۔'],
+  // privacy and deleting
+  privacy: ['Privacy policy', 'رازداری کی پالیسی'], privacyDraft: ['Draft. A lawyer has not checked it yet.', 'مسودہ۔ ابھی کسی وکیل نے نہیں دیکھا۔'],
+  ppWhatH: ['What the app keeps', 'ایپ کیا محفوظ رکھتی ہے'],
+  ppWhat: ['Your name and mobile number, a scrambled form of your PIN, and what you write: houses with their names, addresses and numbers, farm and rider names, milk, rates, payments and costs.', 'آپ کا نام اور موبائل نمبر، پن کی بدلی ہوئی شکل، اور جو آپ لکھتے ہیں: گھروں کے نام، پتے اور نمبر، باڑے اور دودھ والوں کے نام، دودھ، ریٹ، ادائیگیاں اور خرچے۔'],
+  ppWhereH: ['Where it is kept', 'کہاں رکھا جاتا ہے'],
+  ppWhere: ['Only on this phone, in the browser. The app does not send your records to us or anyone else, and has no ads or tracking. The website that delivers the app can see your internet address when the app loads.', 'صرف اس فون کے براؤزر میں۔ ایپ آپ کا حساب ہمیں یا کسی اور کو نہیں بھیجتی، اور اس میں اشتہار یا نگرانی نہیں۔ جس ویب سائٹ سے ایپ کھلتی ہے وہ آپ کا انٹرنیٹ پتہ دیکھ سکتی ہے۔'],
+  ppShareH: ['When it leaves the phone', 'فون سے باہر کب جاتا ہے'],
+  ppShare: ['Only when you send a bill or message on WhatsApp, or save a backup or Excel file. Look after those copies.', 'صرف جب آپ واٹس ایپ پر بل یا پیغام بھیجیں، یا بیک اپ یا ایکسل فائل محفوظ کریں۔ ان کاپیوں کا خیال رکھیں۔'],
+  ppSafeH: ['How safe it is', 'کتنا محفوظ ہے'],
+  ppSafe: ['The PIN stops a casual look. The records and backup files are not encrypted, so keep your phone locked.', 'پن صرف سرسری نظر سے بچاتا ہے۔ حساب اور بیک اپ فائلیں خفیہ کوڈ میں نہیں، اس لیے فون پر لاک رکھیں۔'],
+  ppOthersH: ['Other people’s details', 'دوسرے لوگوں کی معلومات'],
+  ppOthers: ['Tell your customers that you keep their name and number here. Write only what you need, and do not pass it to others.', 'اپنے گاہکوں کو بتائیں کہ ان کا نام اور نمبر یہاں لکھا ہے۔ صرف ضروری بات لکھیں اور کسی اور کو نہ دیں۔'],
+  ppDeleteH: ['Deleting', 'مٹانا'],
+  ppDelete: ['Menu, then Delete account, removes the account and its records from this phone. Backup files and messages already sent stay where they are.', 'مینو میں اکاؤنٹ مٹائیں سے اکاؤنٹ اور اس کا حساب اس فون سے مٹ جاتا ہے۔ محفوظ کی ہوئی فائلیں اور بھیجے ہوئے پیغام باقی رہتے ہیں۔'],
+  ppChangeH: ['Changes and questions', 'تبدیلی اور سوال'],
+  ppChange: ['If records are ever kept online, this policy will change and you will be told first. Ask your questions to the person who gave you this app.', 'اگر کبھی حساب آن لائن رکھا گیا تو یہ پالیسی بدلے گی اور آپ کو پہلے بتایا جائے گا۔ سوال اس سے پوچھیں جس نے آپ کو یہ ایپ دی۔'],
+  delAccount: ['Delete account', 'اکاؤنٹ مٹائیں'], delForever: ['Delete for ever', 'ہمیشہ کے لیے مٹائیں'], delDone: ['Account deleted', 'اکاؤنٹ مٹ گیا'],
+  delWarn: ['This removes your account and every record in it from this phone, for farm, round and home. It cannot be undone. Save a backup first if you may need the records.', 'اس سے آپ کا اکاؤنٹ اور اس کا سارا حساب، باڑہ، پھیرا اور گھر، اس فون سے مٹ جائے گا۔ یہ واپس نہیں ہو سکتا۔ ضرورت ہو تو پہلے بیک اپ محفوظ کریں۔'],
   badDates: ['"Until" must be after "From".', '"تک" کی تاریخ "سے" کے بعد ہو۔'],
   saveFailed: ['Not saved. The phone storage is full.', 'محفوظ نہیں ہوا۔ فون کی میموری بھر گئی ہے۔'],
 };
+
+// Labels that change when milk is shown in kg.
+const KG = { L: ['kg', 'کلو'], litres: ['Kg', 'کلو'], rate: ['Rate per kg', 'فی کلو ریٹ'], perDay: ['Kg each day', 'روزانہ کلو'], costPerL: ['Cost per kg', 'فی کلو خرچہ'] };
+// The privacy policy, as [heading, text] keys from STRINGS.
+const POLICY = ['What', 'Where', 'Share', 'Safe', 'Others', 'Delete', 'Change'].map((k) => [`pp${k}H`, `pp${k}`]);
