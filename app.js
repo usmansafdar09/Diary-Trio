@@ -417,20 +417,24 @@
     const message = [c.name, niceMonth(month), `${t('daysMilk')}: ${st.days}`, `${t('litres')}: ${num(st.litres)}`, `${t('thisMonth')}: ${moneyText(st.amount)}`,
       `${t('previous')}: ${moneyText(st.previous)}`, `${t('paid')}: ${moneyText(st.paid)}`, `*${t('due')}: ${moneyText(st.due)}*`, ...(BILL_LINK ? ['', t('checkLink'), link] : [])].join('\n');
     openSheet(esc(c.name), niceMonth(month), `${lines(billRows(st, month))}
-      <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(message)}">${t('sendBill')}</a>
-      <button class="btn line" data-img>${t('billImage')}</button>
+      <button class="btn wa" data-bill>${t('sendBill')}</button>
       ${CL.ready && person ? `<button class="btn line" data-share>${t('shareHome')}</button>` : ''}
       ${payRecords(S.payments.filter((p) => p.cid === c.id))}${payForm(st.due)}`, (el) => {
       wirePay(el, () => S.payments, { cid: c.id }, () => houseAccount(c));
       on(el, '[data-share]', () => shareHouse(c));
-      on(el, '[data-img]', async () => {
-        const plain = billRows(st, month).slice(1, -1).map(([l, v]) => [l, String(v).replace(/<[^>]+>/g, '')]);
-        // Canvas does not wait for web fonts by itself.
-        await Promise.all(['700 40px "Anek Latin"', '500 40px "Noto Nastaliq Urdu"'].map((x) => document.fonts.load(x, 'aا'))).catch(() => {});
-        const blob = await drawBill({ C, t, rtl: S.lang === 'ur', title: c.name, from: S.name, month, monthName: niceMonth(month), days, rows: plain, due: moneyText(st.due) });
-        const file = new File([blob], `milk-bill-${month}.png`, { type: 'image/png' });
-        if (navigator.canShare?.({ files: [file] })) navigator.share({ files: [file] }).catch(() => {});
-        else download(file.name, blob);
+      // One send: the picture, with the written bill as its caption. It is drawn as the sheet opens,
+      // because phones only allow sharing straight from a tap, with no waiting in between.
+      const chat = `https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(message)}`;
+      const plain = billRows(st, month).slice(1, -1).map(([l, v]) => [l, String(v).replace(/<[^>]+>/g, '')]);
+      // Canvas does not wait for web fonts by itself.
+      const picture = Promise.all(['700 40px "Anek Latin"', '500 40px "Noto Nastaliq Urdu"'].map((x) => document.fonts.load(x, 'aا'))).catch(() => {})
+        .then(() => drawBill({ C, t, rtl: S.lang === 'ur', title: c.name, from: S.name, month, monthName: niceMonth(month), days, rows: plain, due: moneyText(st.due) }));
+      let file;
+      picture.then((blob) => { file = new File([blob], `milk-bill-${month}.png`, { type: 'image/png' }); });
+      on(el, '[data-bill]', () => {
+        if (file && navigator.canShare?.({ files: [file] })) return void navigator.share({ files: [file], text: message }).catch(() => {});
+        if (file) download(file.name, file);             // cannot share files: save it, then open the chat
+        window.open(chat, '_blank', 'noopener');
       });
     });
   }

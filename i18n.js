@@ -83,7 +83,7 @@ const STRINGS = {
   daysInMonth: ['Days in month', 'مہینے کے دن'], daysMilk: ['Days with milk', 'دودھ کے دن'], daysNo: ['No-milk days', 'ناغے'],
   thisMonth: ['This month', 'اس مہینے'], previous: ['Previous balance', 'پچھلا بقایا'], paid: ['Paid', 'ادا کیا'], due: ['To pay', 'کل بقایا'],
   payments: ['Payments', 'ادائیگیاں'], addPayment: ['Save payment', 'رقم لکھیں'],
-  sendBill: ['Send bill on WhatsApp', 'واٹس ایپ پر بل بھیجیں'], billImage: ['Bill as a picture', 'بل کی تصویر'],
+  sendBill: ['Send bill on WhatsApp', 'واٹس ایپ پر بل بھیجیں'],
   checkLink: ['Check it against your own record:', 'اپنے حساب سے ملائیں:'], exportCsv: ['Download for Excel', 'ایکسل فائل'],
   petrol: ['Petrol', 'پیٹرول'], repair: ['Bike repair', 'بائیک مرمت'], feed: ['Feed', 'ونڈا'], fodder: ['Fodder', 'چارہ'],
   medicine: ['Medicine', 'دوائی'], labour: ['Labour', 'مزدوری'], other: ['Other', 'دیگر'],
