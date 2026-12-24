@@ -16,7 +16,9 @@
   S.lang = store.getItem(LANG) === 'ur' ? 'ur' : 'en';
   const view = { door: null, mode: null, tab: null, date: today(), month: C.monthOf(today()), shift: new Date().getHours() < 14 ? 'am' : 'pm', left: false, q: '' };
 
-  const t = (k) => (STRINGS[k] || [k, k])[S.lang === 'ur' ? 1 : 0];
+  // Milk is often bought "by the kilo", with 1 kg meaning 1 litre. The choice swaps labels, never numbers.
+  let unit = store.getItem('dairytrio.unit') === 'kg' ? 'kg' : 'litre';
+  const t = (k) => ((unit === 'kg' && KG[k]) || STRINGS[k] || [k, k])[S.lang === 'ur' ? 1 : 0];
   // "seen" is the saved register as this copy last read or wrote it.
   let seen = null;
   const parsed = (text) => { try { return C.normalise(JSON.parse(text)); } catch { return null; } };
@@ -34,7 +36,7 @@
   }
   function save() {
     grouped = null;
-    if (demo || !person) return;
+    if (demo || !person || !A.get(person.id)) return;
     mergeOthers();
     try { A.save(person.id, S); seen = A.raw(person.id); } catch { toast(t('saveFailed')); }
   }
@@ -244,6 +246,7 @@
         <div>${lines([[t('loaded'), lit(loaded)], [t('given'), lit(given)], [t('inCan'), lit(loaded - given), loaded - given < 0 && loaded ? 'strong danger' : 'strong']])}
         <button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button></div></section>
       ${loaded && given > loaded ? `<p class="note danger">${t('overCan')}</p>` : ''}
+      ${date === today() && awayToday().length ? `<button class="textbtn" data-away>${t('awayPop')}: ${awayToday().length}. ${t('check')}</button>` : ''}
       <div class="tools"><input type="search" placeholder="${t('search')}" aria-label="${t('search')}" value="${esc(view.q)}">
         <button class="toggle" data-left aria-pressed="${view.left}">${t('remaining')} <b>${open.length}</b></button></div>
       <ol class="page">${shown.map((s) => `<li class="${s.due || s.marks.some((m) => m.entry) ? '' : 'faded'}">
@@ -262,6 +265,7 @@
     wireSteppers(el);
     on(el, '[data-shift]', (b) => { view.shift = b.dataset.shift; render(); });
     on(el, '[data-left]', () => { view.left = !view.left; render(); });
+    on(el, '[data-away]', () => checkAway());
     on(el, '[type=search]', (i) => {
       view.q = i.value; render();
       const n = $('[type=search]', el); n.focus(); n.setSelectionRange(n.value.length, n.value.length);
@@ -368,7 +372,7 @@
     });
     on(el, '[data-acc]', (b) => houseAccount(house(b.dataset.acc)));
     on(el, '[data-csv]', () => {
-      const head = ['Name', 'Address', ...dates.map((k) => Number(k.slice(8))), 'Litres', 'Amount'];
+      const head = ['Name', 'Address', ...dates.map((k) => Number(k.slice(8))), unit === 'kg' ? 'Kg' : 'Litres', 'Amount'];
       const body = rows.map((c) => [c.name, c.area, ...dates.map((k) => cells[c.id + '|' + k] ?? ''), st[c.id].litres, st[c.id].amount]);
       // The leading BOM makes Excel read Urdu names correctly.
       download(`dairy-register-${view.month}.csv`, new Blob(['\ufeff' + [head, ...body].map((r) => r.map(C.csvCell).join(',')).join('\r\n')], { type: 'text/csv' }));
@@ -641,9 +645,10 @@
         <div class="two"><button class="btn line danger" data-no>${t('notCame')}</button><button class="btn line" data-change>${t('change')}</button></div>`}</section>
       ${gaps.length ? `<h3>${t('forgot')} (${gaps.length})</h3><ul class="page plain">${gaps.map((k) => `<li><button class="who" data-day="${k}"><b>${niceDate(k)}</b></button>
         <span class="pair"><button class="mark" data-gap="${k}">${lit(S.me.qty)}</button><button class="mark no" data-gapno="${k}">${t('noMilk')}</button></span></li>`).join('')}</ul>`
-        : `<p class="note ok">${t('allMarked')}</p>`}${settingsLine()}`;
+        : `<p class="note ok">${t('allMarked')}</p>`}<button class="btn line" data-nothome>${t('notHome')}</button>${settingsLine()}`;
     const usual = () => ({ qty: S.me.qty, rate: S.me.rate }), none = () => ({ qty: 0, rate: S.me.rate });
     on(el, '[data-yes]', () => markMine(now, usual()));
+    on(el, '[data-nothome]', tellAway);
     on(el, '[data-no]', () => markMine(now, none()));
     on(el, '[data-change]', () => editMine(now));
     on(el, '[data-day]', (b) => editMine(b.dataset.day));
@@ -703,6 +708,74 @@
     change(t('saved'), () => { S.me.bills[bill.month] = bill; if (!S.me.supplier) S.me.supplier = bill.from; });
   }
 
+  /* ---------- not at home ---------- */
+  const awayToday = () => S.customers.filter((c) => c.active && C.isAway(c, today()));
+  const awayKey = () => 'dairytrio.awayseen.' + (person?.id || 'demo');
+  const seenAway = () => { try { const s = JSON.parse(store.getItem(awayKey())); return s?.day === today() ? s.ids : []; } catch { return []; } };
+  // The rider checks each house: still away, or back and to be served again.
+  function checkAway(kept = new Set()) {
+    const list = awayToday();
+    if (!list.length) { sheet.close(); return; }
+    store.setItem(awayKey(), JSON.stringify({ day: today(), ids: list.map((c) => c.id) }));
+    openSheet(t('awayPop'), t('awayPopHint'), `<ul class="page plain">${list.map((c) => `<li class="awayrow">
+        <span class="who"><b>${esc(c.name)}</b><small>${esc(c.area)}</small><small>${c.awayTo ? `${t('to')} ${niceDate(c.awayTo)}` : t('noEnd')}</small></span>
+        <div class="two"><button class="btn line" data-still="${c.id}" aria-pressed="${kept.has(c.id)}">${kept.has(c.id) ? '✓ ' : ''}${t('stillAway')}</button>
+        <button class="btn" data-returned="${c.id}">${t('cameBack')}</button></div></li>`).join('')}</ul>
+      <button class="btn line" data-done>${t('done')}</button>`, (el) => {
+      on(el, '[data-still]', (b) => { kept.add(b.dataset.still); checkAway(kept); });
+      on(el, '[data-returned]', (b) => {
+        const name = house(b.dataset.returned).name;
+        change(`${name}: ${t('cameBack')}`, () => {
+          const c = house(b.dataset.returned), yesterday = C.addDays(today(), -1);
+          if (c.awayFrom > yesterday) Object.assign(c, { awayFrom: '', awayTo: '' });
+          else c.awayTo = yesterday;
+        }, () => checkAway(kept));
+      });
+      on(el, '[data-done]', () => sheet.close());
+    });
+  }
+  // Pops up by itself once a day, and again if another house is marked away. Waits for the loading screen.
+  let awayTimer;
+  function autoAway() {
+    clearTimeout(awayTimer);
+    if (S.role !== 'delivery' || view.tab !== 'round' || sheet.open) return;
+    if ($('#splash')) { awayTimer = setTimeout(autoAway, 400); return; }
+    const seen = seenAway();
+    if (awayToday().some((c) => !seen.includes(c.id))) checkAway();
+  }
+  // Home side: there is no server yet, so the message goes by WhatsApp and the rider marks the house.
+  function tellAway() {
+    const message = (from, to) => `${t('awayMsg')}\n${t('from')}: ${niceDate(from)}\n${t('to')}: ${niceDate(to)}`;
+    const link = (from, to) => 'https://wa.me/?text=' + encodeURIComponent(message(from, to));
+    openSheet(t('notHome'), t('notHomeHint'), `<form><div class="two">${dateField(t('from'), 'from', today())}${dateField(t('to'), 'to', today())}</div></form>
+      <a class="btn wa" target="_blank" rel="noopener" href="${link(today(), today())}">${t('tellRider')}</a>`, (el) => {
+      const form = $('form', el), wa = $('a.wa', el);
+      form.addEventListener('input', () => {
+        const from = f(form, 'from').value, to = f(form, 'to').value, ok = from && to && to >= from;
+        if (ok) wa.href = link(from, to); else wa.removeAttribute('href');
+        if (from && to && !ok) toast(t('badDates'));
+      });
+    });
+  }
+
+  /* ---------- privacy and deleting ---------- */
+  function openPolicy(parent) {
+    openSheet(t('privacy'), t('privacyDraft'), POLICY.map(([head, body]) => `<h3>${t(head)}</h3><p>${t(body)}</p>`).join(''), null, parent);
+  }
+  // Removes this account and its register from this phone. It cannot be undone, so it needs the PIN.
+  function deleteAccount() {
+    openSheet(t('delAccount'), '', `<p>${t('delWarn')}</p><button class="btn line" data-backup>${t('backup')}</button>
+      <form>${pinField(t('curPin'), 'cur')}<button class="btn danger line">${t('delForever')}</button></form>`, (el) => {
+      on(el, '[data-backup]', backup);
+      on(el, 'form', async (form, e) => {
+        e.preventDefault();
+        if (!await checkPin(A.get(person.id), f(form, 'cur'))) return;
+        A.remove(person.id);
+        sheet.close(); logout(); toast(t('delDone'));
+      }, 'submit');
+    }, openMenu);
+  }
+
   /* ---------- menu ---------- */
   function download(name, blob) {
     const a = document.createElement('a');
@@ -714,10 +787,16 @@
     openSheet(esc(person?.name || t('menu')), person ? `<bdi>+${esc(person.phone)}</bdi>` : '', `${S.role === 'delivery' ? `<form>${field(t('myName'), 'myname', S.name, 'text', 'maxlength="60"')}<button class="btn line">${t('save')}</button></form>
         <button class="btn line" data-rate>${t('bulkRate')}</button>` : ''}
       ${adds.map((r) => `<button class="btn line" data-addrole="${r}">${t(DOORS[r].add)}</button>`).join('')}
+      <h3>${t('showIn')}</h3>${seg('unit', ['unitL', 'unitKg'], unit === 'kg' ? 'unitKg' : 'unitL')}
       <h3>${t('backup')}</h3><p class="note">${t('backupHint')}</p><div class="two"><button class="btn line" data-backup>${t('backup')}</button>
       <label class="btn line">${t('restore')}<input type="file" accept=".json,application/json" hidden></label></div>
-      ${person ? `<button class="btn line" data-pin>${t('changePin')}</button><button class="btn line danger" data-out>${t('logout')}</button>` : ''}`, (el) => {
+      <button class="textbtn" data-privacy>${t('privacy')}</button>
+      ${person ? `<button class="btn line" data-pin>${t('changePin')}</button><button class="btn line danger" data-out>${t('logout')}</button>
+      <button class="textbtn danger" data-delete>${t('delAccount')}</button>` : ''}`, (el) => {
       on(el, 'form', (form, e) => { e.preventDefault(); sheet.close(); change(t('saved'), () => { S.name = f(form, 'myname').value.trim(); }); }, 'submit');
+      on(el, '[data-unit]', (b) => { unit = b.dataset.unit === 'unitKg' ? 'kg' : 'litre'; store.setItem('dairytrio.unit', unit); render(); openMenu(); });
+      on(el, '[data-privacy]', () => openPolicy(openMenu));
+      on(el, '[data-delete]', deleteAccount);
       on(el, '[data-rate]', () => bulkRate('buffalo', openMenu));
       on(el, '[data-addrole]', (b) => offerRole(b.dataset.addrole, openMenu));
       on(el, '[data-pin]', () => changePin());
@@ -817,12 +896,13 @@
       ${role === 'me' ? `<h3>${t('mySettings')}</h3><div class="two">${numField(t('litres'), 'qty', 1)}${numField(t('rate'), 'rate', 220)}</div>` : ''}
       ${d.also ? `<label class="check"><input type="checkbox" name="also"><span>${t(d.alsoText)}<small>${t('alsoHint')}</small></span></label>` : ''}
       ${old ? `<label class="check"><input type="checkbox" name="old" checked><span>${t('keepOld')}</span></label>` : ''}
-      <button class="btn">${t('signup')}</button><p class="note">${t('phoneOnly')}</p></form>`;
+      <button class="btn">${t('signup')}</button><p class="note">${t('phoneOnly')}</p><button type="button" class="textbtn" data-privacy>${t('privacy')}</button></form>`;
     el.innerHTML = `<div class="cover door">${icon(d.icon)}<div><h2>${t(d.title)}</h2><p>${t(d.hint)}</p></div></div>
       ${seg('mode', ['login', 'signup'], mode)}${mode === 'login' ? login() : signup()}
 `;
     on(el, '[data-mode]', (b) => { view.mode = b.dataset.mode; render(); });
     on(el, '[data-forgot]', forgotPin);
+    on(el, '[data-privacy]', () => openPolicy());
     // Hashing a PIN takes a moment on a cheap phone: block double taps meanwhile.
     const submit = (sel, fn) => on(el, sel, async (form, e) => {
       e.preventDefault();
@@ -998,6 +1078,7 @@
     if (drawn.split('.').slice(0, 2).join('.') !== `${S.role}.${view.tab}`) scrollTo(0, 0);
     drawn = id;
     showBack();
+    autoAway();
   }
   // The logo and the arrow share one place: logo at the start, arrow everywhere else.
   function showBack() { $('#back').hidden = depth() === 0; $('#mark').hidden = depth() > 0; syncHistory(); }
@@ -1014,10 +1095,12 @@
   addEventListener('hashchange', followHash);
   // Another open copy saved: show its marks here too. An open form is left alone; save() merges it later.
   function pull() {
-    if (demo || !person || sheet.open || !mergeOthers()) return;
+    if (demo || !person) return;
+    if (!A.get(person.id)) { sheet.close(); logout(); return; }   // deleted in another copy
+    if (sheet.open || !mergeOthers()) return;
     render();
   }
-  addEventListener('storage', (e) => { if (person && e.key === A.key(person.id)) pull(); });
+  addEventListener('storage', (e) => { if (person && (e.key === A.key(person.id) || e.key === 'dairytrio.people')) pull(); });
   sheet.addEventListener('close', pull);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pull(); });
   // A phone left open overnight must not keep writing into yesterday.

@@ -128,6 +128,22 @@ On phones, a date field takes a full row, and each milk line in the house form h
 
 The WhatsApp bill is plain text for now. The day-by-day compare link is built but not sent: set `BILL_LINK` to `true` in `app.js` to bring it back. Links that were already sent still open. *Why a switch and not deleted code:* it is wanted again later.
 
+## Kg or litres
+
+Menu, **Show milk in**. Many customers buy "a kilo" and mean a litre, so the choice changes only the words (screens, bill, bill picture, Excel). No number is converted and nothing stored changes. Strictly, 1 litre of milk weighs about 1.03 kg. The choice is kept per phone.
+
+## Not at home
+
+- **Rider:** the first time Round is opened each day, a pop-up lists the houses marked away. For each, **Still away** or **Back, deliver** (which ends the absence yesterday, with Undo). A line on Round opens it again.
+- **Home:** **I'm not home** writes a WhatsApp message with the dates and no link. The rider then marks the house away.
+- **Why by WhatsApp:** there is no server, so one phone cannot tell another. With a database the customer's tap would reach the pop-up by itself.
+
+## Privacy and deleting
+
+- The privacy policy is inside the app (Menu, and the sign-up screen) in English and Urdu. It is a draft. If the app starts sending data anywhere, change the policy first.
+- **Delete account** asks for the PIN, offers a backup, and removes that account's records from this phone, including the pre-account register it took over. It cannot reach backup files or messages already sent.
+- `LEGAL-BRIEF.md` and `SECURITY-BRIEF.md` are what to hand a lawyer and a security tester.
+
 ## Tell testers
 
 - Data stays on that phone only. Clearing Chrome data or removing the app can erase it.
@@ -137,7 +153,7 @@ The WhatsApp bill is plain text for now. The day-by-day compare link is built bu
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v11 → v12).
+- After editing files, raise `CACHE` in `sw.js` (v12 → v13).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.
