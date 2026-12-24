@@ -166,7 +166,7 @@ Setup is in `SUPABASE-SETUP.md`. `config.js` holds the two settings, `cloud.js` 
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v13 → v14).
+- After editing files, raise `CACHE` in `sw.js` (v14 → v15).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.

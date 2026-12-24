@@ -113,6 +113,8 @@
     $('[data-close]', sheet).onclick = () => (parent ? parent() : sheet.close());
     wire?.(sheet);
     if (!sheet.open) sheet.showModal();
+    // The dialog would otherwise focus the back arrow, which phones then show as selected.
+    sheet.tabIndex = -1; sheet.focus();
     sheet.scrollTop = 0;
   }
   sheet.addEventListener('click', (e) => { if (e.target === sheet) sheet.close(); });

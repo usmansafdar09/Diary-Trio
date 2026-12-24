@@ -145,3 +145,4 @@ input[type=date]::-webkit-date-and-time-value { text-align:start; min-height:1.4
 /* The join code is read aloud or copied by hand, so it is large and spaced. */
 .code { font-size:32px; font-weight:750; letter-spacing:.12em; text-align:center; margin:16px 0; user-select:all; }
 .pre { white-space:pre-line; }
+dialog:focus { outline:none; }
