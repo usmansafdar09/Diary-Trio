@@ -63,6 +63,10 @@ function createCloud(config, store) {
     join: (id, code) => rest(id, 'rpc/join_house', { method: 'POST', body: { join_code: code } }),
     books: (id) => rest(id, `shares?select=id,book,updated_at&home=eq.${session(id).uid}&order=updated_at.desc`),
     ask: (id, share, kind, from, to, note) => rest(id, 'requests', { method: 'POST', body: { share, kind, from_date: from, to_date: to, note: note.slice(0, 500) }, prefer: 'return=minimal' }),
+    // notifications: the public key comes from the server function, so config.js needs nothing new
+    pushKey: async () => (await http('/functions/v1/notify')).publicKey,
+    savePush: (id, sub, lang, unit) => rest(id, 'rpc/save_push', { method: 'POST', body: { p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth, p_lang: lang, p_unit: unit } }),
+    dropPush: (id, endpoint) => rest(id, `push_subs?endpoint=eq.${enc(endpoint)}`, { method: 'DELETE' }),
     // both
     deleteMe: async (id) => { await rest(id, 'rpc/delete_me', { method: 'POST', body: {} }); store.removeItem(keyOf(id)); },
   };

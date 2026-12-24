@@ -128,7 +128,7 @@ const STRINGS = {
   ppWhatH: ['What the app keeps', 'ایپ کیا محفوظ رکھتی ہے'],
   ppWhat: ['Your name and mobile number, a scrambled form of your PIN, and what you write: houses with their names, addresses and numbers, farm and rider names, milk, rates, payments and costs.', 'آپ کا نام اور موبائل نمبر، پن کی بدلی ہوئی شکل، اور جو آپ لکھتے ہیں: گھروں کے نام، پتے اور نمبر، باڑے اور دودھ والوں کے نام، دودھ، ریٹ، ادائیگیاں اور خرچے۔'],
   ppWhereH: ['Where it is kept', 'کہاں رکھا جاتا ہے'],
-  ppWhere: ['On this phone, in the browser. If you turn on online sharing, your number, a scrambled form of your PIN, and the records of shared houses are also stored with Supabase, an online database service. Each home can read only its own house. Whoever runs this app’s database can see what is stored there. No ads or tracking.', 'اس فون کے براؤزر میں۔ اگر آپ آن لائن حساب چالو کریں تو آپ کا نمبر، پن کی بدلی ہوئی شکل اور شیئر کیے گئے گھروں کا حساب آن لائن ڈیٹابیس سروس Supabase پر بھی رکھا جاتا ہے۔ ہر گھر صرف اپنا حساب دیکھ سکتا ہے۔ ڈیٹابیس چلانے والا وہاں رکھی چیزیں دیکھ سکتا ہے۔ اشتہار یا نگرانی نہیں۔'],
+  ppWhere: ['On this phone, in the browser. If you turn on online sharing, your number, a scrambled form of your PIN, and the records of shared houses are also stored with Supabase, an online database service. If you turn on notifications, an address for reaching your phone is stored there too. Each home can read only its own house. Whoever runs this app’s database can see what is stored there. No ads or tracking.', 'اس فون کے براؤزر میں۔ اگر آپ آن لائن حساب چالو کریں تو آپ کا نمبر، پن کی بدلی ہوئی شکل اور شیئر کیے گئے گھروں کا حساب آن لائن ڈیٹابیس سروس Supabase پر بھی رکھا جاتا ہے۔ اطلاع چالو کرنے پر آپ کے فون تک اطلاع پہنچانے کا پتہ بھی وہاں رکھا جاتا ہے۔ ہر گھر صرف اپنا حساب دیکھ سکتا ہے۔ ڈیٹابیس چلانے والا وہاں رکھی چیزیں دیکھ سکتا ہے۔ اشتہار یا نگرانی نہیں۔'],
   ppShareH: ['When it leaves the phone', 'فون سے باہر کب جاتا ہے'],
   ppShare: ['When you send a bill or message on WhatsApp, save a backup or Excel file, or use online sharing. Look after those copies.', 'جب آپ واٹس ایپ پر بل یا پیغام بھیجیں، بیک اپ یا ایکسل فائل محفوظ کریں، یا آن لائن حساب استعمال کریں۔ ان کاپیوں کا خیال رکھیں۔'],
   ppSafeH: ['How safe it is', 'کتنا محفوظ ہے'],
@@ -163,10 +163,15 @@ const STRINGS = {
   asksTitle: ['Requests from homes', 'گھروں کی درخواستیں'], asksHint: ['Nothing changes until you answer.', 'آپ کے جواب تک کچھ نہیں بدلے گا۔'],
   awayAsk: ['Not at home', 'گھر پر نہیں ہوں گے'], differsTitle: ['Says this is different', 'کہتے ہیں حساب مختلف ہے'], openDay: ['Open that day', 'وہ دن کھولیں'], accept: ['Accept', 'مانیں'], refuse: ['No', 'نہیں'],
   badDates: ['"Until" must be after "From".', '"تک" کی تاریخ "سے" کے بعد ہو۔'],
+  perLitre: ['Per litre this month', 'اس مہینے فی لیٹر'], avgBuy: ['Average buying rate', 'اوسط خرید ریٹ'], avgSell: ['Average selling rate', 'اوسط فروخت ریٹ'], margin: ['Margin', 'بچت'],
+  lowBuy: ['Below what you pay the farm', 'باڑے کے ریٹ سے کم'], lowCost: ['Below your cost per litre', 'آپ کی فی لیٹر لاگت سے کم'],
+  notifyStart: ['Notify me when my rider writes', 'دودھ والا لکھے تو اطلاع دیں'], notifyStop: ['Turn notifications off', 'اطلاع بند کریں'], notifyOn: ['Notifications are on for this phone.', 'اس فون پر اطلاع چالو ہے۔'],
+  notifyInstall: ['For notifications, add this app to the Home Screen and open it from there.', 'اطلاع کے لیے ایپ کو ہوم سکرین پر لگائیں اور وہیں سے کھولیں۔'],
+  notifyBlocked: ['Notifications are blocked. Allow them in the phone settings.', 'اطلاع بند ہے۔ فون کی سیٹنگ میں اجازت دیں۔'], notifyFail: ['Notifications could not be turned on.', 'اطلاع چالو نہیں ہو سکی۔'],
   saveFailed: ['Not saved. The phone storage is full.', 'محفوظ نہیں ہوا۔ فون کی میموری بھر گئی ہے۔'],
 };
 
 // Labels that change when milk is shown in kg.
-const KG = { L: ['kg', 'کلو'], litres: ['Kg', 'کلو'], rate: ['Rate per kg', 'فی کلو ریٹ'], perDay: ['Kg each day', 'روزانہ کلو'], costPerL: ['Cost per kg', 'فی کلو خرچہ'] };
+const KG = { perLitre: ['Per kg this month', 'اس مہینے فی کلو'], lowCost: ['Below your cost per kg', 'آپ کی فی کلو لاگت سے کم'], L: ['kg', 'کلو'], litres: ['Kg', 'کلو'], rate: ['Rate per kg', 'فی کلو ریٹ'], perDay: ['Kg each day', 'روزانہ کلو'], costPerL: ['Cost per kg', 'فی کلو خرچہ'] };
 // The privacy policy, as [heading, text] keys from STRINGS.
 const POLICY = ['What', 'Where', 'Share', 'Safe', 'Others', 'Delete', 'Change'].map((k) => [`pp${k}H`, `pp${k}`]);
