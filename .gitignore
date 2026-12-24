@@ -179,3 +179,11 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+
+# Internal notes: kept on this computer, not on GitHub
+LEGAL-BRIEF.md
+SECURITY-BRIEF.md
+PLAN.md
+RESEARCH.md
+SUPABASE-SETUP.md
+DATA-STORAGE.md
