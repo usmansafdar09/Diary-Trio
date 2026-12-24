@@ -17,6 +17,15 @@ Until `config.js` is filled in, the app works exactly as before and shows nothin
 8. Mark milk on phone 1. Within about a minute it shows on phone 2.
 9. Phone 2: **I'm not home** > Send to my rider. Phone 1: Round > Requests from homes.
 
+## Watchdog (daily check)
+It checks the website and the database each morning.
+1. Run `supabase/schema.sql` again in the SQL Editor (safe to repeat). It adds the `ping` it calls.
+2. Push, including the `.github` folder.
+3. On GitHub: **Actions** > **Watchdog** > **Run workflow**. A green tick means both answered.
+4. For email on failure: GitHub > Settings > Notifications > Actions > Email.
+
+GitHub switches off scheduled checks in a public repository after 60 days with no activity; it can be switched on again under Actions.
+
 ## If something goes wrong
 | Message or sign | Do this |
 |---|---|

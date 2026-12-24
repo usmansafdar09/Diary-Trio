@@ -75,5 +75,10 @@ language sql security definer set search_path = '' as $$
   delete from auth.users where id = auth.uid();
 $$;
 
+-- For the daily watchdog (.github/workflows/watchdog.yml): it answers "ok" and reveals nothing.
+create or replace function public.ping() returns text
+language sql set search_path = '' as $$ select 'ok'::text $$;
+grant execute on function public.ping() to anon, authenticated;
+
 revoke all on function public.join_house(text), public.delete_me() from public, anon;
 grant execute on function public.join_house(text), public.delete_me() to authenticated;

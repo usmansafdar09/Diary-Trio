@@ -1,0 +1,41 @@
+# Watchdog: once a day, checks that the app's website and the online database both answer.
+# If either fails, the run turns red and GitHub emails you. It uses no secrets: only the public
+# address and publishable key already in config.js.
+name: Watchdog
+
+on:
+  schedule:
+    - cron: '17 1 * * *'        # 06:17 in Pakistan, before the morning rounds
+  workflow_dispatch:            # the "Run workflow" button, to test it by hand
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Website answers
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+        run: |
+          # GitHub Pages address: a repository named owner.github.io sits at the root.
+          if [ "${REPO,,}" = "${OWNER,,}.github.io" ]; then site="https://${REPO}/"; else site="https://${OWNER}.github.io/${REPO}/"; fi
+          echo "Checking $site"
+          curl -fsSL --retry 3 --retry-delay 20 --max-time 30 "$site" | grep -q "Dairy Trio" \
+            || { echo "::error::The app's website did not answer."; exit 1; }
+
+      - name: Database answers
+        if: always()
+        run: |
+          url=$(sed -nE "s/^ *url: *'([^']*)'.*/\1/p" config.js)
+          key=$(sed -nE "s/^ *key: *'([^']*)'.*/\1/p" config.js)
+          if [ -z "$url" ] || [ -z "$key" ]; then echo "config.js is blank, so there is no database to check."; exit 0; fi
+          # ping() runs a real query, which also counts as use of a free project.
+          answer=$(curl -sS --retry 3 --retry-delay 20 --max-time 30 -X POST "${url%/}/rest/v1/rpc/ping" \
+            -H "apikey: $key" -H 'Content-Type: application/json' -d '{}') || answer=""
+          echo "Answer: $answer"
+          [ "$answer" = '"ok"' ] || { echo "::error::The database did not answer. Is the project paused, or has schema.sql not been run?"; exit 1; }
