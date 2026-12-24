@@ -126,7 +126,7 @@ On phones, a date field takes a full row, and each milk line in the house form h
 
 ## Bill link (switched off)
 
-The WhatsApp bill is plain text for now. The day-by-day compare link is built but not sent: set `BILL_LINK` to `true` in `app.js` to bring it back. Links that were already sent still open. *Why a switch and not deleted code:* it is wanted again later.
+The WhatsApp bill is one send: the bill picture with the written details as its caption. *Why share and not a chat link:* a `wa.me` link cannot carry a picture, so the rider picks the home in the share list. Where a browser cannot share files, the picture is saved and the chat opens with the text. The day-by-day compare link is built but not sent: set `BILL_LINK` to `true` in `app.js` to bring it back. Links that were already sent still open. *Why a switch and not deleted code:* it is wanted again later.
 
 ## Kg or litres
 
@@ -166,7 +166,7 @@ Setup is in `SUPABASE-SETUP.md`. `config.js` holds the two settings, `cloud.js` 
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v14 → v15).
+- After editing files, raise `CACHE` in `sw.js` (v15 → v16).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.
