@@ -1,0 +1,70 @@
+// Everything that talks to Supabase. Plain fetch and no library, so the app stays small and
+// opens offline. The rest of the app only calls this file.
+function createCloud(config, store) {
+  'use strict';
+  const base = String(config?.url || '').trim().replace(/\/+$/, ''), apikey = String(config?.key || '').trim();
+  const keyOf = (id) => 'dairytrio.cloud.' + id;
+  const session = (id) => { try { return JSON.parse(store.getItem(keyOf(id))); } catch { return null; } };
+  const keep = (id, r) => {
+    const s = { uid: r.user.id, access: r.access_token, refresh: r.refresh_token, expires: Date.now() + r.expires_in * 1000 };
+    store.setItem(keyOf(id), JSON.stringify(s));
+    return s;
+  };
+
+  async function http(path, { method = 'GET', body, token, prefer } = {}) {
+    const headers = { apikey, 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (prefer) headers.Prefer = prefer;
+    const res = await fetch(base + path, { method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout?.(15000) });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+    if (!res.ok) throw Object.assign(new Error(data?.msg || data?.message || data?.error_description || res.statusText), { status: res.status, code: data?.error_code || data?.code });
+    return data;
+  }
+
+  // Signs in with the same number and PIN as on the phone; makes the online account the first time.
+  async function connect(id, phone, pin) {
+    const body = { phone: '+' + phone, password: pin };
+    try { return keep(id, await http('/auth/v1/token?grant_type=password', { method: 'POST', body })); }
+    catch (e) { if (e.status !== 400) throw e; }
+    let made;
+    try { made = await http('/auth/v1/signup', { method: 'POST', body }); }
+    catch (e) { if (/already/i.test(e.message)) throw Object.assign(new Error('wrong pin'), { wrongPin: true }); throw e; }
+    if (!made?.access_token) throw Object.assign(new Error('setup'), { setup: true });   // "Confirm phone" is still on
+    return keep(id, made);
+  }
+
+  // A signed-in request. The sign-in lasts an hour, so it is renewed quietly.
+  async function call(id, path, options = {}) {
+    let s = session(id);
+    if (!s) throw new Error('not connected');
+    if (s.expires < Date.now() + 60000) {
+      s = keep(id, await http('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: s.refresh } }));
+    }
+    return http(path, { ...options, token: s.access });
+  }
+  const rest = (id, path, options) => call(id, '/rest/v1/' + path, options);
+  const enc = encodeURIComponent;
+
+  return {
+    ready: !!(base && apikey), session, connect, keyOf,
+    forget: (id) => store.removeItem(keyOf(id)),
+    setPin: (id, pin) => call(id, '/auth/v1/user', { method: 'PUT', body: { password: pin } }),
+    // rider
+    myHouses: (id) => rest(id, `shares?select=id,house,code,home&rider=eq.${session(id).uid}`),
+    share: async (id, house) => (await rest(id, 'shares?on_conflict=rider,house&select=id,house,code,home', { method: 'POST', body: { house }, prefer: 'resolution=ignore-duplicates,return=representation' }))[0]
+      || (await rest(id, `shares?select=id,house,code,home&rider=eq.${session(id).uid}&house=eq.${enc(house)}`))[0],
+    unshare: (id, share) => rest(id, `shares?id=eq.${enc(share)}`, { method: 'DELETE' }),
+    send: (id, share, book) => rest(id, `shares?id=eq.${enc(share)}`, { method: 'PATCH', body: { book, updated_at: new Date().toISOString() } }),
+    asks: (id) => rest(id, `requests?select=*,shares!inner(house,rider)&status=eq.new&shares.rider=eq.${session(id).uid}&order=created_at`),
+    answer: (id, ask, status) => rest(id, `requests?id=eq.${enc(ask)}`, { method: 'PATCH', body: { status } }),
+    // home
+    join: (id, code) => rest(id, 'rpc/join_house', { method: 'POST', body: { join_code: code } }),
+    books: (id) => rest(id, `shares?select=id,book,updated_at&home=eq.${session(id).uid}&order=updated_at.desc`),
+    ask: (id, share, kind, from, to, note) => rest(id, 'requests', { method: 'POST', body: { share, kind, from_date: from, to_date: to, note: note.slice(0, 500) }, prefer: 'return=minimal' }),
+    // both
+    deleteMe: async (id) => { await rest(id, 'rpc/delete_me', { method: 'POST', body: {} }); store.removeItem(keyOf(id)); },
+  };
+}
+if (typeof module !== 'undefined') module.exports = createCloud;
