@@ -77,7 +77,7 @@ One loop: a tap changes the state, the state is saved, the screen is drawn again
 | `i18n.js` | English and Urdu text | Translators touch only this |
 | `demo.js` | Sample data | Shows the app without real customers |
 | `index.html`, `styles.css` | Shell, loading screen, look | |
-| `sw.js`, `manifest.webmanifest` | Offline use and installing | |
+| `sw.js`, `manifest.webmanifest` | Offline use and installing | On a weak signal it opens the saved copy after 3 seconds, and updates behind the scenes |
 | `tests/` | `node --test tests/core.test.js` | Wrong bills would lose trust quickly |
 | `brand/` | Logos, posts, brand and social guides | Not used by the app |
 
@@ -149,14 +149,14 @@ The seller sets any price. A rider who buys sees the average buying rate, sellin
 
 ## Online sharing
 
-Setup is in `SUPABASE-SETUP.md`. `config.js` holds the two settings, `cloud.js` does the talking, `supabase/schema.sql` holds the tables and access rules.
+Setup is in `SUPABASE-SETUP.md`. `config.js` holds the two settings, `cloud.js` does the talking, the numbered files in `supabase/migrations/` hold the tables and access rules (not on GitHub). *Why numbered:* each change runs once, in order, with `npx supabase db push`.
 
 - **Why the rider's phone stays in charge:** he is the person at the door. Online holds a copy of each shared house that only he can write. A home can read it and send requests; nothing changes until he accepts.
 - **Why a whole copy and not single entries:** edits, undo and days without signal all come out right by sending the latest copy again.
 - **Why no Supabase library:** a few plain web requests keep the app small and able to open offline.
 
 ## Notifications
-A home with online sharing can ask to be told when the rider writes today's milk. A database job runs each minute and sends only when the total has stayed the same for two minutes, so an undone tap tells nobody. *Why the server sends:* the home's app is usually closed. Setup is in `SUPABASE-SETUP.md`.
+A home with online sharing can ask to be told when the rider writes today's milk. A database job runs each minute and sends only when the total has stayed the same for two minutes, so an undone tap tells nobody. A send that fails is tried up to five times. *Why the server sends:* the home's app is usually closed. Setup is in `SUPABASE-SETUP.md`.
 
 ## Watchdog
 
@@ -172,7 +172,7 @@ A home with online sharing can ask to be told when the rider writes today's milk
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v18 → v19).
+- After editing files, raise `CACHE` in `sw.js` (v19 → v20).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.

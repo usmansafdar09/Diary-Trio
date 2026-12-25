@@ -1,4 +1,5 @@
 // Sends the notes that are due. Deploy as "notify" with "Verify JWT" OFF.
+// A note that fails to send stays queued and is tried again (see migration 3).
 // Why no password on it: it only sends what the database says is due, each once, so an
 // outside call can do nothing but send a note a few seconds early.
 import webpush from 'npm:web-push@3.6.7';
@@ -19,7 +20,7 @@ Deno.serve(async (req) => {
 
   webpush.setVapidDetails(Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@example.com', publicKey, privateKey);
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
-  const { data, error } = await db.rpc('claim_notes');
+  const { data, error } = await db.rpc('claim_outbox');
   if (error) return reply({ error: 'database' }, 500);
 
   let sent = 0;
@@ -32,10 +33,13 @@ Deno.serve(async (req) => {
     try {
       await webpush.sendNotification({ endpoint: n.endpoint, keys: { p256dh: n.p256dh, auth: n.auth } },
         JSON.stringify({ title: n.rider || 'Dairy Trio', body }), { TTL: 43200 });
+      await db.rpc('note_sent', { p_note: n.note });      // only now is it off the queue
       sent++;
     } catch (e) {
       const status = (e as { statusCode?: number }).statusCode;
+      // 404 and 410: that phone has unsubscribed, so forget it. Anything else is retried.
       if (status === 404 || status === 410) await db.from('push_subs').delete().eq('endpoint', n.endpoint);
+      else console.error('send failed', status ?? 'no status');
     }
   }));
   return reply({ sent });
