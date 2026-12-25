@@ -19,7 +19,7 @@ function createCloud(config, store) {
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
-    if (!res.ok) throw Object.assign(new Error(data?.msg || data?.message || data?.error_description || res.statusText), { status: res.status, code: data?.error_code || data?.code });
+    if (!res.ok) throw Object.assign(new Error(data?.msg || data?.message || data?.error_description || data?.error || res.statusText), { status: res.status, code: data?.error_code || data?.code });
     return data;
   }
 

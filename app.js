@@ -910,7 +910,8 @@
   }
 
   // Turning it on is a choice, made with the PIN, after reading what goes online.
-  function sharingSheet(parent) {
+  // "then" is where the person was heading, such as a home's code, so turning on leads straight to it.
+  function sharingSheet(parent, then) {
     if (!online()) {
       openSheet(t('sharing'), '', `<p>${t('sharingWhat')}</p><button class="textbtn" data-privacy>${t('privacy')}</button>
         <form>${pinField(t('curPin'), 'cur')}<button class="btn">${t('turnOn')}</button></form>`, (el) => {
@@ -918,13 +919,16 @@
         on(el, 'form', async (form, e) => {
           e.preventDefault();
           const b = $('.btn', form), p = A.get(person.id);
-          b.disabled = true;
+          b.disabled = true; b.textContent = t('connecting');   // checking the PIN and signing in take a moment
           try {
             if (!await checkPin(p, f(form, 'cur'))) return;
             await CL.connect(p.id, p.phone, f(form, 'cur').value);
-            await cloudSync(); render(); sharingSheet(parent); toast(t('sharingOn'));
+            if (then) { render(); await then(); return; }
+            // A home waits for its rider's copy. A rider's upload can carry on behind the screen.
+            if (roles().includes('me')) await cloudSync(); else syncSoon();
+            render(); sharingSheet(parent); toast(t('sharingOn'));
           } catch (err) { toast(t(err.wrongPin ? 'onlineWrongPin' : err.setup ? 'onlineSetup' : 'noSignal')); }
-          finally { b.disabled = false; }
+          finally { b.disabled = false; b.textContent = t('turnOn'); }
         }, 'submit');
       }, parent);
       return;
@@ -939,7 +943,7 @@
         try {
           if (b.dataset.notify === 'off') await stopPush(person.id); else if (!await startPush()) return;
           sharingSheet(parent);
-        } catch { toast(t('notifyFail')); }
+        } catch (err) { toast(`${t('notifyFail')} (${err.message})`); }   // the reason, so a tester can pass it on
         finally { b.disabled = false; }
       });
       on(el, '[data-sync]', async () => { await cloudSync(); sharingSheet(parent); });
@@ -957,7 +961,7 @@
   // Rider: the code that lets one home see its own account.
   async function shareHouse(c) {
     const back = () => houseAccount(c);
-    if (!online()) { sharingSheet(back); return; }
+    if (!online()) { sharingSheet(back, () => shareHouse(c)); return; }
     let h;
     try { h = await CL.share(person.id, c.id); } catch { toast(t('noSignal')); return; }
     syncSoon();
