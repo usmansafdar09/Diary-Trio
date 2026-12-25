@@ -3,7 +3,7 @@
 # Dairy Trio
 
 One milk register for the farm that produces the milk, the rider who delivers it and the home that buys it.
-English and Urdu, works offline. **Status: pilot build.** What is missing before a public launch is in [PLAN.md](PLAN.md).
+English and Urdu, works offline. **Status: pilot build.** What is missing before a public launch is in [PLAN.md](docs/PLAN.md).
 
 ## The system
 
@@ -48,21 +48,21 @@ the time between the milk arriving and both sides recording it. "Days you have n
 
 | Rule | Why | Where |
 |---|---|---|
-| Only a person's action writes an entry | Nobody pays for a guess | `app.js`, `change()` |
-| Each entry keeps its own rate | A price rise must not alter old bills | `core.js`, `statement()` |
-| Blank is not zero | "Not written" and "no milk" are different facts | `core.js`, `unmarkedDays()` |
-| Farm milk to your own round is one event with one id | It is never counted twice or owed to yourself | `core.js`, `sendOwn()` |
-| Data from a link or file is rebuilt, never trusted | Anyone can make a link | `core.js`, `cleanBill()`, `normalise()` |
+| Only a person's action writes an entry | Nobody pays for a guess | `js/app.js`, `change()` |
+| Each entry keeps its own rate | A price rise must not alter old bills | `js/core.js`, `statement()` |
+| Blank is not zero | "Not written" and "no milk" are different facts | `js/core.js`, `unmarkedDays()` |
+| Farm milk to your own round is one event with one id | It is never counted twice or owed to yourself | `js/core.js`, `sendOwn()` |
+| Data from a link or file is rebuilt, never trusted | Anyone can make a link | `js/core.js`, `cleanBill()`, `normalise()` |
 
 ## How the app is built
 
 ```mermaid
 flowchart TD
-  U[Tap] --> A[app.js: screens]
+  U[Tap] --> A[js/app.js: screens]
   A -->|change| S[(One state object)]
-  S --> C[core.js: litres, bills, profit]
+  S --> C[js/core.js: litres, bills, profit]
   C --> A
-  S -->|save| P[accounts.js: this phone]
+  S -->|save| P[js/accounts.js: this phone]
   A --> W[bill link, picture, Excel]
 ```
 
@@ -70,13 +70,13 @@ One loop: a tap changes the state, the state is saved, the screen is drawn again
 
 | Part | Job | Why it is separate |
 |---|---|---|
-| `core.js` | Dates, bills, farm balance, combined profit | No screens or storage, so it can be tested and later reused on a server |
-| `app.js` | Screens, navigation, undo | The only file that touches the page |
-| `accounts.js` | People, PINs, saving | A server login should replace this file, not the screens |
-| `bill-image.js` | Bill as a picture | Works without a server |
-| `i18n.js` | English and Urdu text | Translators touch only this |
-| `demo.js` | Sample data | Shows the app without real customers |
-| `index.html`, `styles.css` | Shell, loading screen, look | |
+| `js/core.js` | Dates, bills, farm balance, combined profit | No screens or storage, so it can be tested and later reused on a server |
+| `js/app.js` | Screens, navigation, undo | The only file that touches the page |
+| `js/accounts.js` | People, PINs, saving | A server login should replace this file, not the screens |
+| `js/bill-image.js` | Bill as a picture | Works without a server |
+| `js/i18n.js` | English and Urdu text | Translators touch only this |
+| `js/demo.js` | Sample data | Shows the app without real customers |
+| `index.html`, `css/styles.css` | Shell, loading screen, look | |
 | `sw.js`, `manifest.webmanifest` | Offline use and installing | On a weak signal it opens the saved copy after 3 seconds, and updates behind the scenes |
 | `tests/` | `node --test tests/core.test.js` | Wrong bills would lose trust quickly |
 | `brand/` | Logos, posts, brand and social guides | Not used by the app |
@@ -116,7 +116,7 @@ the number, because there is no server to send a code. Accounts exist only on th
 
 ## Two open copies, and the backup reminder
 
-**Two open copies** (a browser tab and the installed app, for example) share one register. Saving used to replace the whole register, so the older copy could wipe the newer one's marks. Now each copy remembers what it last saw. Before writing, it combines its own changes with anything written since (`merge` in `core.js`). *Why:* a lost mark means a wrong bill. If both copies change the very same mark, the latest save wins. Undo takes back only your own action. This does not sync two phones.
+**Two open copies** (a browser tab and the installed app, for example) share one register. Saving used to replace the whole register, so the older copy could wipe the newer one's marks. Now each copy remembers what it last saw. Before writing, it combines its own changes with anything written since (`merge` in `js/core.js`). *Why:* a lost mark means a wrong bill. If both copies change the very same mark, the latest save wins. Undo takes back only your own action. This does not sync two phones.
 
 **Backup reminder:** shown when the last backup is 7 or more days old, or a week after the first record if there is none. "Later" hides it until the next day. *Why:* the register exists only on that phone, and people rarely open the menu to protect it.
 
@@ -126,7 +126,7 @@ On phones, a date field takes a full row, and each milk line in the house form h
 
 ## Bill link (switched off)
 
-The WhatsApp bill is one send: the bill picture with the written details as its caption. *Why share and not a chat link:* a `wa.me` link cannot carry a picture, so the rider picks the home in the share list. Where a browser cannot share files, the picture is saved and the chat opens with the text. The day-by-day compare link is built but not sent: set `BILL_LINK` to `true` in `app.js` to bring it back. Links that were already sent still open. *Why a switch and not deleted code:* it is wanted again later.
+The WhatsApp bill is one send: the bill picture with the written details as its caption. *Why share and not a chat link:* a `wa.me` link cannot carry a picture, so the rider picks the home in the share list. Where a browser cannot share files, the picture is saved and the chat opens with the text. The day-by-day compare link is built but not sent: set `BILL_LINK` to `true` in `js/app.js` to bring it back. Links that were already sent still open. *Why a switch and not deleted code:* it is wanted again later.
 
 ## Kg or litres
 
@@ -145,18 +145,18 @@ The seller sets any price. A rider who buys sees the average buying rate, sellin
 
 - The privacy policy is inside the app (Menu, and the sign-up screen) in English and Urdu. It is a draft. If the app starts sending data anywhere, change the policy first.
 - **Delete account** asks for the PIN, offers a backup, and removes that account's records from this phone, including the pre-account register it took over. It cannot reach backup files or messages already sent.
-- `LEGAL-BRIEF.md` and `SECURITY-BRIEF.md` are what to hand a lawyer and a security tester.
+- `docs/LEGAL-BRIEF.md` and `docs/SECURITY-BRIEF.md` are what to hand a lawyer and a security tester.
 
 ## Online sharing
 
-Setup is in `SUPABASE-SETUP.md`. `config.js` holds the two settings, `cloud.js` does the talking, the numbered files in `supabase/migrations/` hold the tables and access rules (not on GitHub). *Why numbered:* each change runs once, in order, with `npx supabase db push`.
+Setup is in `docs/SUPABASE-SETUP.md`. `js/config.js` holds the two settings, `js/cloud.js` does the talking, the numbered files in `supabase/migrations/` hold the tables and access rules (not on GitHub). *Why numbered:* each change runs once, in order, with `npx supabase db push`.
 
 - **Why the rider's phone stays in charge:** he is the person at the door. Online holds a copy of each shared house that only he can write. A home can read it and send requests; nothing changes until he accepts.
 - **Why a whole copy and not single entries:** edits, undo and days without signal all come out right by sending the latest copy again.
 - **Why no Supabase library:** a few plain web requests keep the app small and able to open offline.
 
 ## Notifications
-A home with online sharing can ask to be told when the rider writes today's milk. A database job runs each minute and sends only when the total has stayed the same for two minutes, so an undone tap tells nobody. A send that fails is tried up to five times. *Why the server sends:* the home's app is usually closed. Setup is in `SUPABASE-SETUP.md`.
+A home with online sharing can ask to be told when the rider writes today's milk. A database job runs each minute and sends only when the total has stayed the same for two minutes, so an undone tap tells nobody. A send that fails is tried up to five times. *Why the server sends:* the home's app is usually closed. Setup is in `docs/SUPABASE-SETUP.md`.
 
 ## Watchdog
 

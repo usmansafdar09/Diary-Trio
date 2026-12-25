@@ -1,6 +1,6 @@
 # Watchdog: once a day, checks that the app's website and the online database both answer.
 # If either fails, the run turns red and GitHub emails you. It uses no secrets: only the public
-# address and publishable key already in config.js.
+# address and publishable key already in js/config.js.
 name: Watchdog
 
 on:
@@ -31,9 +31,9 @@ jobs:
       - name: Database answers
         if: always()
         run: |
-          url=$(sed -nE "s/^ *url: *'([^']*)'.*/\1/p" config.js)
-          key=$(sed -nE "s/^ *key: *'([^']*)'.*/\1/p" config.js)
-          if [ -z "$url" ] || [ -z "$key" ]; then echo "config.js is blank, so there is no database to check."; exit 0; fi
+          url=$(sed -nE "s/^ *url: *'([^']*)'.*/\1/p" js/config.js)
+          key=$(sed -nE "s/^ *key: *'([^']*)'.*/\1/p" js/config.js)
+          if [ -z "$url" ] || [ -z "$key" ]; then echo "js/config.js is blank, so there is no database to check."; exit 0; fi
           # ping() runs a real query, which also counts as use of a free project.
           answer=$(curl -sS --retry 3 --retry-delay 20 --max-time 30 -X POST "${url%/}/rest/v1/rpc/ping" \
             -H "apikey: $key" -H 'Content-Type: application/json' -d '{}') || answer=""
