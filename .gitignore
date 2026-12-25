@@ -187,3 +187,7 @@ PLAN.md
 RESEARCH.md
 SUPABASE-SETUP.md
 DATA-STORAGE.md
+
+# Not needed to run the site: kept on this computer only
+supabase/
+node_modules/
