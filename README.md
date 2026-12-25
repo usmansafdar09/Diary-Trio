@@ -182,8 +182,3 @@ A home with online sharing can ask to be told when the rider writes today's milk
 `icons/logo.svg` shows the farm's can, the rider's bottle and the home's glass, all cut by one line: three people, one true amount.
 One colour: `#7a1f2b` on light, white on dark. `icons/logo-full.png` has the name beside it.
 On loading, milk rises in each of the three until they stand at the same level. It takes about four seconds, plays once per visit, and a tap skips it.
-
-## More
-
-[PLAN.md](PLAN.md): phases and launch checklist. [RESEARCH.md](RESEARCH.md): competitors and design reasons. [brand/BRAND.md](brand/BRAND.md): how it should look and sound.
-Fonts: Anek Latin and Noto Nastaliq Urdu, SIL Open Font License (see `fonts/`). The Urdu text is a first draft and needs a native reader.
