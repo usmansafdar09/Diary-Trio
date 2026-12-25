@@ -1,8 +1,8 @@
 // Each time the app opens it takes the newest files, so testers get fixes as soon as they have signal.
 // With no signal or a slow one it opens from the saved copy. Bump CACHE when the file list, a font or an icon changes.
-const CACHE = 'dairytrio-v19';
+const CACHE = 'dairytrio-v20';
 // CODE changes between releases; fonts and icons hardly ever do.
-const CODE = ['./', 'index.html', 'styles.css', 'core.js', 'accounts.js', 'config.js', 'cloud.js', 'i18n.js', 'demo.js', 'bill-image.js', 'app.js', 'manifest.webmanifest'];
+const CODE = ['./', 'index.html', 'css/styles.css', 'js/core.js', 'js/accounts.js', 'js/config.js', 'js/cloud.js', 'js/i18n.js', 'js/demo.js', 'js/bill-image.js', 'js/app.js', 'manifest.webmanifest'];
 const FILES = [...CODE, 'fonts/anek-latin.woff2', 'fonts/nastaliq.woff2', 'icons/logo.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

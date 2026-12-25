@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const C = require('../core.js');
+const C = require('../js/core.js');
 
 test('two copies of the register keep both sets of marks', () => {
   const base = C.blank();
@@ -137,7 +137,7 @@ test('own milk is written on both sides, costs nothing in khata, and cancels out
 test('accounts: PIN is hashed, wrong PINs lock, roles link, old register is claimed once', async () => {
   const m = new Map(), store = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
   m.set('dairytrio.v1', JSON.stringify({ v: 1, customers: [] }));
-  const A = require('../accounts.js')(store, C);
+  const A = require('../js/accounts.js')(store, C);
   const p = await A.signup({ name: 'Ali', phone: '0300 1234567', pin: '482193', roles: ['farm'] });
   assert.ok(![...m.values()].join().includes('482193'));
   assert.equal(await A.verify(A.byPhone('+92 300 1234567'), '482193'), 'ok');
@@ -151,7 +151,7 @@ test('accounts: PIN is hashed, wrong PINs lock, roles link, old register is clai
 
 // Deleting must leave nothing of that account behind, and nothing of anyone else's touched.
 test('removing an account clears its records and only its records', () => {
-  const Core = require('../core.js'), createAccounts = require('../accounts.js');
+  const Core = require('../js/core.js'), createAccounts = require('../js/accounts.js');
   const m = new Map();
   const store = { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
   m.set('dairytrio.people', JSON.stringify([{ id: 'a', roles: ['delivery'] }, { id: 'b', roles: ['me'] }]));

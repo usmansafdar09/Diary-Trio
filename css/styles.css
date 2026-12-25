@@ -1,7 +1,7 @@
 /* A ruled account register: cloth-red cover, blue rules, red margin line, ballpoint-blue entries.
    48px targets and large text, because it is used outdoors, one-handed, on small phones. */
-@font-face { font-family:"Anek Latin"; src:url(fonts/anek-latin.woff2) format("woff2"); font-weight:100 800; font-display:swap; }
-@font-face { font-family:"Noto Nastaliq Urdu"; src:url(fonts/nastaliq.woff2) format("woff2"); font-weight:400 700; font-display:swap; unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F; }
+@font-face { font-family:"Anek Latin"; src:url(../fonts/anek-latin.woff2) format("woff2"); font-weight:100 800; font-display:swap; }
+@font-face { font-family:"Noto Nastaliq Urdu"; src:url(../fonts/nastaliq.woff2) format("woff2"); font-weight:400 700; font-display:swap; unicode-range:U+0600-06FF,U+0750-077F,U+FB50-FDFF,U+FE70-FEFF,U+200C-200F; }
 :root { color-scheme:light; --cover:#7a1f2b; --cover-ink:#fff; --paper:#fff; --desk:#eef2f8; --rule:#c5d5ec; --margin:#e08a93;
   --text:#1e2430; --soft:#566074; --ink:#1b3f9c; --ink-bg:#e6ecfa; --bad:#b3261e; --ok:#1a6b41; --steel:#aeb8c4; --milk:#fff; --edge:#4a5568; --now:#fff4cc; }
 [data-look=dark] { color-scheme:dark; --cover:#5c1620; --paper:#181d27; --desk:#10141b; --rule:#33405a; --margin:#8d4650;
