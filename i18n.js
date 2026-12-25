@@ -169,6 +169,7 @@ const STRINGS = {
   notifyInstall: ['For notifications, add this app to the Home Screen and open it from there.', 'اطلاع کے لیے ایپ کو ہوم سکرین پر لگائیں اور وہیں سے کھولیں۔'],
   notifyBlocked: ['Notifications are blocked. Allow them in the phone settings.', 'اطلاع بند ہے۔ فون کی سیٹنگ میں اجازت دیں۔'], notifyFail: ['Notifications could not be turned on.', 'اطلاع چالو نہیں ہو سکی۔'],
   homeOn: ['Home has joined', 'گھر جڑ گیا ہے'],
+  connecting: ['Please wait…', 'ذرا انتظار کریں…'],
   saveFailed: ['Not saved. The phone storage is full.', 'محفوظ نہیں ہوا۔ فون کی میموری بھر گئی ہے۔'],
 };
 
