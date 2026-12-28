@@ -135,8 +135,16 @@ Menu, **Show milk in**. Many customers buy "a kilo" and mean a litre, so the cho
 ## Calendars
 
 - **Home:** two pages, Month and Bill. Tapping an empty day writes the usual milk; tapping a written day opens it to change the amount or write "No milk".
-- **Rider:** Round opens on the same calendar. ✓ means every home is written, a number is how many homes are left. Tapping a day lists every active home, and **See the whole month** goes back to the calendar, and one button gives the usual milk to all homes still unwritten in that shift. Homes that are away or not due are left out. Morning and Evening appear only if the rider uses both.
+- **Rider:** Round opens on the same calendar. ✓ means every home is written, a number is how many homes are left. Tapping a day lists that shift's homes, with the other shift's homes in a closed list below, and **See the whole month** goes back to the calendar, and one button gives the usual milk to all homes still unwritten in that shift. Homes that are away or not due are left out. Morning and Evening appear only if the rider uses both. Milk given in the other shift counts as that home's milk for the day (`writtenIn()` in `js/core.js`), so it is not asked for or billed twice. Tapping a home's name can move it to the other shift for good.
 - **Menu on the home page** does not offer to add a farm or a round. *Why:* people buying milk at home do not need them.
+
+## When loaded milk is not written
+
+Riders start mid-month or skip it. Milk given beyond what was loaded that day is valued at the usual farm rate and marked "about" in Khata (`riderMonth()` in `js/core.js`). With no farm rate at all, no profit is shown. The can shows only "Given today" until a load is written. *Why:* sales with no purchase behind them would look like pure profit.
+
+## Removing a house
+
+Houses > the house > **Remove this house**. It deletes the house, its milk and its payments, with Undo, and offers to stop the milk and keep the record instead. A home with its own account keeps it and what it already received; the connection ends about a minute later, or when there is signal.
 
 ## Not at home
 
@@ -181,7 +189,7 @@ A home with online sharing can ask to be told when the rider writes today's milk
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v23 → v24).
+- After editing files, raise `CACHE` in `sw.js` (v25 → v26).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.

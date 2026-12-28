@@ -14,7 +14,7 @@
   const LANG = 'dairytrio.lang';
   let demo = false, person = null, S = C.blank(), grouped = null;
   S.lang = store.getItem(LANG) === 'ur' ? 'ur' : 'en';
-  const view = { door: null, mode: null, tab: null, date: today(), month: C.monthOf(today()), shift: new Date().getHours() < 14 ? 'am' : 'pm', day: false, left: false, q: '' };   // day: the round shows one day's homes, not its calendar
+  const view = { door: null, mode: null, tab: null, date: today(), month: C.monthOf(today()), shift: new Date().getHours() < 14 ? 'am' : 'pm', day: false, other: false, left: false, q: '' };   // day: the round shows one day's homes, not its calendar
 
   // Milk is often bought "by the kilo", with 1 kg meaning 1 litre. The choice swaps labels, never numbers.
   let unit = store.getItem('dairytrio.unit') === 'kg' ? 'kg' : 'litre';
@@ -211,18 +211,25 @@
     };
   }
 
-  function editDelivery(c, date, shift, milk) {
+  // "from" is the shift whose entry was opened. Choosing the other shift then moves that entry, so one
+  // delivery is never billed twice.
+  function editDelivery(c, date, shift, milk, from = S.entries[eKey(c.id, date, shift, milk)] ? shift : null) {
     const plan = c.plan.find((p) => p.shift === shift && p.milk === milk)
       || c.plan.find((p) => p.milk === milk) || { ...c.plan[0], qty: 1 };
-    const k = eKey(c.id, date, shift, milk), cur = S.entries[k];
+    const k = eKey(c.id, date, shift, milk), twice = C.SHIFTS.every((x) => c.plan.some((p) => p.shift === x && p.milk === milk));
+    const old = from && from !== shift && !twice ? eKey(c.id, date, from, milk) : null;
+    const cur = S.entries[k] || S.entries[old];
+    const always = c.plan.length && c.plan.every((p) => p.shift === c.plan[0].shift) ? otherShift(c.plan[0].shift) : null;
     openSheet(esc(c.name), niceDate(date), `${seg('shift', C.SHIFTS, shift)}${seg('milk', C.MILKS, milk)}
       ${qtyForm(cur?.qty > 0 ? cur.qty : plan.qty, cur ? cur.rate : plan.rate)}
       <div class="two"><button class="btn line danger" data-none>${t('noMilk')}</button>
-      ${cur ? `<button class="btn line" data-erase>${t('erase')}</button>` : ''}</div>`, (el) => {
+      ${cur ? `<button class="btn line" data-erase>${t('erase')}</button>` : ''}</div>
+      ${always ? `<button class="btn line" data-always>${t(always === 'pm' ? 'alwaysPm' : 'alwaysAm')}</button>` : ''}`, (el) => {
       const set = (v) => { sheet.close(); change(`${c.name}: ${v ? (v.qty ? num(v.qty) + ' ' + t('L') : t('noMilk')) : t('deleted')}`,
-        () => { if (v) S.entries[k] = v; else delete S.entries[k]; }); };
+        () => { if (old) delete S.entries[old]; if (v) S.entries[k] = v; else delete S.entries[k]; }); };
       wireQty(el, set);
-      on(el, '[data-shift]', (b) => editDelivery(c, date, b.dataset.shift, milk));
+      on(el, '[data-always]', () => { sheet.close(); change(`${c.name}: ${t(always)}`, () => house(c.id).plan.forEach((p) => { p.shift = always; })); });
+      on(el, '[data-shift]', (b) => editDelivery(c, date, b.dataset.shift, milk, from));
       on(el, '[data-milk]', (b) => editDelivery(c, date, shift, b.dataset.milk));
       on(el, '[data-none]', () => set({ qty: 0, rate: cur?.rate || plan.rate }));
       on(el, '[data-erase]', () => set(null));
@@ -230,7 +237,8 @@
   }
 
   /* ---------- rider: round ---------- */
-  // Every active home is listed. One with no milk in this shift has no marks, and says when its milk is due.
+  const otherShift = (s) => (s === 'am' ? 'pm' : 'am');
+  // Every active home. One with no milk in this shift has no marks, and is listed apart, under the other shift's name.
   function roundStops() {
     const { date, shift } = view;
     return S.customers.filter((c) => c.active).map((c) => {
@@ -238,11 +246,15 @@
       // Extra milk outside the usual plan still belongs on the round once marked.
       entriesOf(c.id).forEach((e) => { if (e.date === date && e.shift === shift) milks.add(e.milk); });
       const marks = [...milks].map((milk) => ({ milk, entry: S.entries[eKey(c.id, date, shift, milk)],
-        plan: c.plan.find((p) => p.shift === shift && p.milk === milk) }));
+        plan: c.plan.find((p) => p.shift === shift && p.milk === milk) }))
+        .map((m) => ({ ...m, done: !!m.entry || (!!m.plan && !!C.writtenIn(S, c, date, m.plan)) }));
       const due = C.isDue(c, date);
-      return { c, marks, due, open: due && marks.some((m) => m.plan && !m.entry) };
+      return { c, marks, due, open: due && marks.some((m) => m.plan && !m.done) };
     });
   }
+  // With no load written, what is left in the can is unknown, so it is not shown. It is never less than nothing.
+  const inCan = (loaded, given) => lit(Math.max(0, loaded - given));
+  const canLines = (loaded, given) => lines(loaded ? [[t('loaded'), lit(loaded)], [t('given'), lit(given)], [t('inCan'), inCan(loaded, given), 'strong']] : [[t('givenToday'), lit(given), 'strong']]);
   // Round opens on the month, like the home's calendar. Tapping a day opens that day's homes.
   function screenRound(el) {
     if (!S.customers.length) return emptyHouses(el);
@@ -251,8 +263,9 @@
     // The can holds today's milk, morning and evening together.
     const loaded = sum(S.loads.filter((l) => l.date === now), (l) => l.qty), given = sum(allEntries().filter((e) => e.date === now), (e) => e.qty);
     el.innerHTML = `<section class="canbox">${can(loaded ? (loaded - given) / loaded : 0)}
-        <div>${lines([[t('loaded'), lit(loaded)], [t('given'), lit(given)], [t('inCan'), lit(loaded - given), loaded - given < 0 && loaded ? 'strong danger' : 'strong']])}
+        <div>${canLines(loaded, given)}
         <button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button></div></section>
+      ${loaded && given > loaded ? `<p class="note danger">${t('overCan')}</p>` : ''}
       <button class="btn" data-day="${now}">${t('todayHomes')}${left ? ` (${left} ${t('leftHomes')})` : ''}</button>
       ${awayToday().length ? `<button class="textbtn" data-away>${t('awayPop')}: ${awayToday().length}. ${t('check')}</button>` : ''}
       ${asks.length && online() ? `<button class="textbtn" data-asks>${t('asksTitle')}: ${asks.length}. ${t('check')}</button>` : ''}
@@ -261,11 +274,12 @@
         return !d.homes ? ['', ''] : !d.left ? ['yes', '✓'] : [k < now ? 'gapday' : '', d.left];
       })}<p class="note">${t('roundHint')}</p>`;
     wireSteppers(el);
-    on(el, '[data-day]', (b) => { Object.assign(view, { date: b.dataset.day, day: true, left: false, q: '' }); render(); scrollTo(0, 0); });
-    on(el, '[data-load]', () => { view.date = now; shiftsOf(now); editLoads(); });
+    on(el, '[data-day]', (b) => { Object.assign(view, { date: b.dataset.day, day: true, left: false, q: '', other: false, ...(b.dataset.day === now ? { shift: clockShift() } : {}) }); render(); scrollTo(0, 0); });
+    on(el, '[data-load]', () => { view.date = now; view.shift = clockShift(); shiftsOf(now); editLoads(); });
     on(el, '[data-away]', () => checkAway());
     on(el, '[data-asks]', checkAsks);
   }
+  const clockShift = () => (new Date().getHours() < 14 ? 'am' : 'pm');
   // Morning and evening are offered only to a rider who uses both; with one in use, that one is chosen.
   function shiftsOf(date) {
     const used = C.SHIFTS.filter((s) => S.customers.some((c) => c.active && c.plan.some((p) => p.shift === s))
@@ -280,7 +294,7 @@
   }
   function screenRoundDay(el) {
     const { date } = view, used = shiftsOf(date), { shift } = view;
-    const stops = roundStops();
+    const all = roundStops(), stops = all.filter((s) => s.marks.length), others = all.filter((s) => !s.marks.length);
     const loads = S.loads.filter((l) => l.date === date && l.shift === shift);
     const loaded = sum(loads, (l) => l.qty);
     const given = sum(allEntries().filter((e) => e.date === date && e.shift === shift), (e) => e.qty);
@@ -290,7 +304,7 @@
     el.innerHTML = `<button class="btn line" data-calendar>${icon('month')}&nbsp;${t('wholeMonth')}</button>${dayStepper()}${used.length > 1 ? seg('shift', C.SHIFTS, shift) : ''}
       ${open.length ? `<button class="btn" data-rest>${icon('check')}&nbsp;${t(open.length === stops.filter((s) => s.due && s.marks.some((m) => m.plan)).length ? 'allGot' : 'markRest')} (${open.length})</button>`
         : stops.some((s) => s.marks.some((m) => m.entry)) ? `<p class="note ok">${t('roundDone')}</p>` : ''}
-      <div class="canline"><button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button>${loaded ? `<span>${t('inCan')} <b>${lit(loaded - given)}</b></span>` : ''}</div>
+      <div class="canline"><button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button>${loaded ? `<span>${t('inCan')} <b>${inCan(loaded, given)}</b></span>` : ''}</div>
       ${loaded && given > loaded ? `<p class="note danger">${t('overCan')}</p>` : ''}
       ${stops.length > 8 ? `<div class="tools"><input type="search" placeholder="${t('search')}" aria-label="${t('search')}" value="${esc(view.q)}">
         <button class="toggle" data-left aria-pressed="${view.left}">${t('remaining')} <b>${open.length}</b></button></div>` : ''}
@@ -302,11 +316,19 @@
           const kind = m.milk === 'mix' ? '' : `<small>${t(m.milk)}</small>`;
           if (m.entry) return `<button class="mark ${m.entry.qty ? 'yes' : 'no'}" data-edit ${id}>${m.entry.qty ? lit(m.entry.qty) : t('noMilk')}${kind}</button>`;
           if (!s.due) return `<button class="mark off" data-edit ${id}>${t(C.isAway(s.c, date) ? 'away' : 'notToday')}</button>`;
+          if (m.done) return `<button class="mark off" data-edit ${id} data-s="${otherShift(shift)}">✓ ${t(otherShift(shift))}</button>`;
           return `<button class="mark" data-give ${id}>${lit(m.plan.qty)}${kind}</button>`;
-        }).join('') || `<button class="mark off" data-open="${s.c.id}">${t(C.isAway(s.c, date) ? 'away' : shift === 'am' ? 'pm' : 'am')}</button>`}</span></li>`).join('')}</ol>
-      ${shown.length ? '' : `<p class="empty">${t(!stops.length ? 'noHouses' : q ? 'noMatch' : 'roundDone')}</p>`}`;
+        }).join('')}</span></li>`).join('')}</ol>
+      ${shown.length ? '' : `<p class="empty">${t(!stops.length ? 'noHouseShift' : q ? 'noMatch' : 'roundDone')}</p>`}
+      ${others.length ? `<button class="btn line" data-other aria-expanded="${view.other}">${t(shift === 'am' ? 'pmHomes' : 'amHomes')} (${others.length})&nbsp;${icon(view.other ? 'up' : 'down')}</button>` : ''}
+      ${others.length && view.other ? `<p class="note">${t(shift === 'am' ? 'giveNowAm' : 'giveNowPm')}</p><ol class="page">${others.map((s) => `<li class="${s.due ? '' : 'faded'}"><span class="no">${S.customers.indexOf(s.c) + 1}</span>
+        <button class="who" data-open="${s.c.id}"><b>${esc(s.c.name)}</b><small>${esc(s.c.area)}</small></button>
+        <span class="marks">${!s.due ? `<button class="mark off" data-open="${s.c.id}">${t(C.isAway(s.c, date) ? 'away' : 'notToday')}</button>` : s.c.plan.map((p) => (C.writtenIn(S, s.c, date, p)
+          ? `<button class="mark off" data-edit data-c="${s.c.id}" data-m="${p.milk}" data-s="${p.shift}">✓ ${t(p.shift)}</button>`
+          : `<button class="mark" data-give data-c="${s.c.id}" data-m="${p.milk}">${lit(p.qty)}${p.milk === 'mix' ? '' : `<small>${t(p.milk)}</small>`}</button>`)).join('')}</span></li>`).join('')}</ol>` : ''}`;
     wireSteppers(el);
     on(el, '[data-shift]', (b) => { view.shift = b.dataset.shift; render(); });
+    on(el, '[data-other]', () => { view.other = !view.other; render(); });
     on(el, '[data-calendar]', goUp);
     on(el, '[data-left]', () => { view.left = !view.left; render(); });
     on(el, '[type=search]', (i) => {
@@ -315,13 +337,13 @@
     }, 'input');
     const give = (c, p) => { S.entries[eKey(c.id, date, shift, p.milk)] = { qty: p.qty, rate: p.rate }; };
     on(el, '[data-give]', (b) => {
-      const c = house(b.dataset.c), p = c.plan.find((x) => x.shift === shift && x.milk === b.dataset.m);
+      const c = house(b.dataset.c), p = c.plan.find((x) => x.shift === shift && x.milk === b.dataset.m) || c.plan.find((x) => x.milk === b.dataset.m);
       change(`${c.name}: ${num(p.qty)} ${t('L')}`, () => give(c, p));
     });
     on(el, '[data-rest]', () => change(`${open.length} ${t('marked')}`,
-      () => open.forEach((s) => s.marks.forEach((m) => { if (m.plan && !m.entry) give(s.c, m.plan); }))));
-    on(el, '[data-edit]', (b) => editDelivery(house(b.dataset.c), date, shift, b.dataset.m));
-    on(el, '[data-open]', (b) => { const s = stops.find((x) => x.c.id === b.dataset.open); editDelivery(s.c, date, shift, s.marks[0]?.milk || s.c.plan[0]?.milk || 'mix'); });
+      () => open.forEach((s) => s.marks.forEach((m) => { if (m.plan && !m.done) give(s.c, m.plan); }))));
+    on(el, '[data-edit]', (b) => editDelivery(house(b.dataset.c), date, b.dataset.s || shift, b.dataset.m));
+    on(el, '[data-open]', (b) => { const s = all.find((x) => x.c.id === b.dataset.open); editDelivery(s.c, date, shift, s.marks[0]?.milk || s.c.plan[0]?.milk || 'mix'); });
     on(el, '[data-load]', () => editLoads());
   }
 
@@ -330,7 +352,7 @@
     const loads = S.loads.filter((l) => l.date === date && l.shift === shift);
     const last = S.loads.filter((l) => !l.own).pop();
     const loaded = sum(loads, (l) => l.qty), given = sum(allEntries().filter((e) => e.date === date && e.shift === shift), (e) => e.qty);
-    openSheet(t('addLoad'), `${niceDate(date)}, ${t(shift)}`, `${loaded ? lines([[t('loaded'), lit(loaded)], [t('given'), lit(given)], [t('inCan'), lit(loaded - given), loaded < given ? 'strong danger' : 'strong']]) : ''}${recordList(loads.map((l) => ({ id: l.id, label: esc(l.own ? farmTitle() : l.farm), value: `${lit(l.qty)} ${money(l.qty * l.rate)}` })))}
+    openSheet(t('addLoad'), `${niceDate(date)}, ${t(shift)}`, `${loaded ? canLines(loaded, given) : ''}${recordList(loads.map((l) => ({ id: l.id, label: esc(l.own ? farmTitle() : l.farm), value: `${lit(l.qty)} ${money(l.qty * l.rate)}` })))}
       ${linked() ? `<button class="btn" data-own>${t('fromMyFarm')}</button><h3>${t('otherFarms')}</h3>` : ''}
       <form>${nameField(t('farmName'), S.loads.filter((l) => !l.own).map((l) => l.farm), last?.farm)}
       <div class="two">${numField(t('litres'), 'qty', '')}${numField(t('rate'), 'rate', last?.rate || '')}</div>
@@ -504,14 +526,17 @@
     const houses = S.customers.map((c) => ({ c, st: accountOf(c, view.month) }))
       .filter((x) => x.c.active || Math.abs(x.st.due) >= 0.5).sort((a, b) => b.st.due - a.st.due);
     const farms = nameAccounts(loadItems(), S.farmPaid);
-    const sales = sum(houses, (x) => x.st.amount), bought = sum(inMonth(S.loads), (l) => l.qty * l.rate), costs = sum(inMonth(S.costs), (x) => x.amount);
+    const m = C.riderMonth(S, view.month);
     // Only for a rider who buys milk; a farmer's figures are on the farm's Costs screen.
     const p = C.riderPrices(S, view.month);
     el.innerHTML = `${monthStepper()}
       <div class="headline"><span>${t('toCollect')}</span><strong>${money(sum(houses, (x) => Math.max(0, x.st.due)))}</strong></div>
       ${houses.length ? accountList(houses.map((x) => ({ attr: `data-acc="${x.c.id}"`, name: x.c.name, sub: esc(x.c.area), due: x.st.due }))) : `<p class="empty">${t('noHouses')}</p>`}
       ${farms.length ? `<h3>${t('iOwe')}</h3>${accountList(farms.map((x) => ({ attr: `data-farm="${esc(x.name)}"`, name: x.name, sub: lit(x.st.litres), due: x.st.due })))}` : ''}
-      <h3>${t('thisMonth')}</h3>${lines([[t('sales'), money(sales)], [t('bought'), money(-bought)], [t('costs'), money(-costs)], [t('leftOver'), money(sales - bought - costs), 'strong']])}
+      <h3>${t('thisMonth')}</h3>${lines([[t('sales'), money(m.sales)], ...(m.bought || !m.missing ? [[t('bought'), money(m.bought)]] : []),
+        ...(m.guess ? [[`${t('notWritten')} (${lit(m.missing)})`, `${t('about')} ${money(m.guess)}`]] : []), [t('costs'), money(m.costs)],
+        ...(m.left === null ? [] : [[t('leftOver'), `${m.missing ? t('about') + ' ' : ''}${money(m.left)}`, m.left < 0 ? 'strong danger' : 'strong']])])}
+      ${m.missing ? `<p class="note">${t(m.left === null ? 'noLoads' : 'someLoads')}</p>` : ''}
       ${p.buy && !roles().includes('farm') ? `<h3>${t('perLitre')}</h3>${lines([[t('avgBuy'), money(p.buy)], ...(p.sell ? [[t('avgSell'), money(p.sell)], [t('margin'), money(p.margin), p.margin < 0 ? 'strong danger' : 'strong']] : [])])}` : ''}
       <button class="btn line" data-cost>${t('addCost')}</button>`;
     wireSteppers(el);
@@ -577,6 +602,20 @@
       [l[i], l[i + d]] = [l[i + d], l[i]]; save(); render();
     });
   }
+  // Works for a home with its own account too: that account stays, only the connection to this rider ends.
+  function removeHouse(c) {
+    const due = accountOf(c, C.monthOf(today())).due, written = entriesOf(c.id).length || S.payments.some((p) => p.cid === c.id);
+    openSheet(t('removeHouse'), esc(c.name), `<p>${t(written ? 'removeWarn' : 'removeEmpty')}</p>${houses.some((h) => h.house === c.id && h.home) ? `<p class="note">${t('removeJoined')}</p>` : ''}
+      ${Math.abs(due) >= 0.5 ? lines([[t('due'), balance(due), 'strong']]) : ''}
+      ${c.active && written ? `<button class="btn" data-pause>${t('keepRecord')}</button>` : ''}<button class="btn line danger" data-gone>${t('removeAll')}</button>`, (el) => {
+      on(el, '[data-pause]', () => { sheet.close(); change(`${c.name}: ${t('stop')}`, () => { house(c.id).active = false; }); });
+      on(el, '[data-gone]', () => {
+        sheet.close();
+        if (CL.ready && person) setLink(c.id, `gone|${Date.now()}|${linkState(c.id) || ''}`);
+        change(`${c.name}: ${t('removed')}`, () => C.removeHouse(S, c.id));
+      });
+    }, () => editHouse(house(c.id)));
+  }
   function editHouse(c) {
     const lastPlan = S.customers[S.customers.length - 1]?.plan[0];
     const x = c || { name: '', phone: '', area: '', freq: 'daily', startDate: today(), active: true, awayFrom: '', awayTo: '',
@@ -592,7 +631,8 @@
       <div class="two"><label>${t('freq')}${sel('freq', ['daily', 'alternate'], x.freq)}</label>${dateField(t('startDate'), 'startDate', x.startDate, 'required')}</div>
       <h3>${t('awayTitle')}</h3><div class="two">${dateField(t('from'), 'awayFrom', x.awayFrom)}${dateField(t('to'), 'awayTo', x.awayTo)}</div>
       ${c ? `<label class="check"><input type="checkbox" name="stopped" ${x.active ? '' : 'checked'}> ${t('stop')}</label>` : ''}
-      <button class="btn">${t('save')}</button></form>`, (el) => {
+      <button class="btn">${t('save')}</button></form>${c ? `<button class="textbtn danger center" data-remove>${t('removeHouse')}</button>` : ''}`, (el) => {
+      on(el, '[data-remove]', () => removeHouse(c));
       const form = $('form', el), plans = $('#plans', el);
       watchRates(form, $('[data-low]', el));
       plans.addEventListener('click', (e) => { const b = e.target.closest('[data-rm]'); if (b && plans.children.length > 1) b.parentNode.remove(); });
@@ -939,9 +979,15 @@
     const seenNow = () => JSON.stringify([asks, joined.map((j) => j.id), S.me.bills]);
     const was = seenNow();
     try {
-      const mine = await CL.myHouses(id);
+      let mine = await CL.myHouses(id);
       for (const h of mine) {
         if (!same()) return;
+        // A removed house is disconnected a little later, so Undo can still bring it back whole.
+        const [state, at, before] = (linkState(h.house) || '').split('|');
+        if (state === 'gone') {
+          if (house(h.house)) setLink(h.house, before);
+          else if (Date.now() - at > 10000) { await CL.unshare(id, h.id); sent.delete(h.id); mine = mine.filter((x) => x !== h); setLink(h.house, null); continue; } else continue;
+        }
         if (!h.home && linkState(h.house)) continue;         // link not sent yet
         const book = C.houseBook(S, h.house, C.monthOf(today()));
         const text = JSON.stringify(book);

@@ -49,10 +49,17 @@
   const unmarkedDays = (person, entries, month, today) =>
     monthDates(month).filter((k) => k <= today && isDue(person, k) && !entries[k]);
 
+  // Where one usual milk was written that day: its own shift, or the other one if it came early or late.
+  // A home that takes the same milk in both shifts needs both written. Null: not written yet.
+  function writtenIn(S, c, key, p) {
+    const has = (shift) => S.entries[[c.id, key, shift, p.milk].join('|')], other = p.shift === 'am' ? 'pm' : 'am';
+    if (has(p.shift)) return p.shift;
+    return has(other) && !c.plan.some((x) => x.shift === other && x.milk === p.milk) ? other : null;
+  }
   // Rider's calendar: homes expecting milk that day, and how many still have something unwritten.
   function roundDay(S, key) {
     const due = S.customers.filter((c) => c.active && c.plan.length && isDue(c, key));
-    return { homes: due.length, left: due.filter((c) => c.plan.some((p) => !S.entries[[c.id, key, p.shift, p.milk].join('|')])).length };
+    return { homes: due.length, left: due.filter((c) => c.plan.some((p) => !writtenIn(S, c, key, p))).length };
   }
 
   /* ---------- money ---------- */
@@ -204,6 +211,28 @@
     const buy = perUnit(total(loads, (l) => l.qty * l.rate), total(loads, (l) => l.qty));
     const sell = perUnit(total(given, (e) => e.qty * e.rate), total(given, (e) => e.qty));
     return { buy, sell, margin: buy && sell ? round2(sell - buy) : 0 };
+  }
+  // Rider's month. Many riders start mid-month or skip writing what they load, and milk sold with no
+  // purchase behind it would look like pure profit. So milk given beyond what was loaded that day is
+  // "missing", valued at the usual farm rate. With no rate known, left is null: better no figure than a wrong one.
+  function riderMonth(S, month) {
+    const here = (list) => list.filter((x) => monthOf(x.date) === month), loads = here(S.loads), day = {};
+    const given = Object.entries(S.entries).map(([k, e]) => ({ date: k.split('|')[1], ...e })).filter((e) => monthOf(e.date) === month);
+    for (const e of given) day[e.date] = (day[e.date] || 0) + e.qty;
+    for (const l of loads) if (day[l.date]) day[l.date] -= l.qty;
+    const missing = round2(total(Object.values(day), (q) => Math.max(0, q)));
+    const last = S.loads.filter((l) => monthOf(l.date) <= month).sort((a, b) => a.date.localeCompare(b.date)).pop();
+    const rate = perUnit(total(loads, (l) => l.qty * l.rate), total(loads, (l) => l.qty)) || last?.rate || 0;
+    const sales = total(given, (e) => e.qty * e.rate), bought = total(loads, (l) => l.qty * l.rate), costs = total(here(S.costs), (c) => c.amount);
+    const guess = missing * rate;
+    return { sales: round2(sales), bought: round2(bought), costs: round2(costs), missing, guess: round2(guess),
+      left: missing && !rate ? null : round2(sales - bought - guess - costs) };
+  }
+  // Takes a house off the round with everything written for it.
+  function removeHouse(S, id) {
+    S.customers = S.customers.filter((c) => c.id !== id);
+    S.payments = S.payments.filter((p) => p.cid !== id);
+    for (const k of Object.keys(S.entries)) if (k.startsWith(id + '|')) delete S.entries[k];
   }
   // Own farm: costs spread over the milk produced, against what outsiders paid per litre.
   // Milk sent to the own round is not a sale; the houses it reaches are (when "round" is true).
@@ -363,8 +392,8 @@
   }
 
   const api = { dateKey, monthOf, parseKey, daysInMonth, monthDates, addMonths, addDays, round2,
-    isAway, isDue, unmarkedDays, roundDay, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
-    encodeBill, decodeBill, cleanBill, houseBook, riderPrices, farmPrices, compareBill, homeDays, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
+    isAway, isDue, unmarkedDays, writtenIn, roundDay, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
+    encodeBill, decodeBill, cleanBill, houseBook, riderPrices, farmPrices, compareBill, homeDays, riderMonth, removeHouse, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;
 })(this);

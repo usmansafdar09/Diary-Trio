@@ -187,3 +187,34 @@ test('a home sees the rider\'s marks where it wrote nothing, and keeps its own',
   assert.equal(Object.keys(mine).length, 2);                        // nothing is written into the home's register
   assert.equal(C.homeDays(mine, undefined), mine);
 });
+
+test('milk sold with no load written is not shown as pure profit', () => {
+  const S = C.blank(), give = (d, qty) => { S.entries[`a|2026-12-${d}|am|cow`] = { qty, rate: 220 }; };
+  give('10', 10); give('11', 10);
+  assert.equal(C.riderMonth(S, '2026-12').left, null);                              // no farm rate known: no figure
+  S.loads.push({ id: 'x', date: '2026-12-11', shift: 'am', farm: 'F', qty: 12, rate: 180 });
+  let m = C.riderMonth(S, '2026-12');
+  assert.deepEqual([m.sales, m.bought, m.missing, m.guess, m.left], [4400, 2160, 10, 1800, 440]);   // spare milk on the 11th does not cover the 10th
+  S.loads.push({ id: 'y', date: '2026-12-10', shift: 'am', farm: 'F', qty: 10, rate: 180 });
+  m = C.riderMonth(S, '2026-12');
+  assert.deepEqual([m.missing, m.guess, m.left], [0, 0, 440]);
+});
+
+test('removing a house takes only its own records', () => {
+  const S = C.blank();
+  S.customers = [{ id: 'a' }, { id: 'ab' }];
+  S.entries = { 'a|2026-12-01|am|cow': { qty: 1, rate: 1 }, 'ab|2026-12-01|am|cow': { qty: 1, rate: 1 } };
+  S.payments = [{ id: '1', cid: 'a' }, { id: '2', cid: 'ab' }];
+  C.removeHouse(S, 'a');
+  assert.deepEqual([S.customers.length, Object.keys(S.entries), S.payments.map((p) => p.id)], [1, ['ab|2026-12-01|am|cow'], ['2']]);
+});
+
+test('milk given in the other shift counts once', () => {
+  const S = C.blank(), am = { milk: 'cow', shift: 'am', qty: 1, rate: 200 }, pm = { ...am, shift: 'pm' };
+  const home = (id, plan) => ({ id, active: true, freq: 'daily', startDate: '2026-12-01', awayFrom: '', awayTo: '', plan });
+  S.customers = [home('a', [am]), home('b', [am, pm])];
+  for (const id of ['a', 'b']) S.entries[id + '|2026-12-02|pm|cow'] = { qty: 1, rate: 200 };
+  assert.equal(C.writtenIn(S, S.customers[0], '2026-12-02', am), 'pm');
+  assert.equal(C.writtenIn(S, S.customers[1], '2026-12-02', am), null);      // takes milk twice a day: morning is still open
+  assert.deepEqual(C.roundDay(S, '2026-12-02'), { homes: 2, left: 1 });
+});
