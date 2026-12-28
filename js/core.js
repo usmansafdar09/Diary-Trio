@@ -49,6 +49,12 @@
   const unmarkedDays = (person, entries, month, today) =>
     monthDates(month).filter((k) => k <= today && isDue(person, k) && !entries[k]);
 
+  // Rider's calendar: homes expecting milk that day, and how many still have something unwritten.
+  function roundDay(S, key) {
+    const due = S.customers.filter((c) => c.active && c.plan.length && isDue(c, key));
+    return { homes: due.length, left: due.filter((c) => c.plan.some((p) => !S.entries[[c.id, key, p.shift, p.milk].join('|')])).length };
+  }
+
   /* ---------- money ---------- */
   // entries: [{date, qty, rate}]  payments: [{date, amount}]
   // Each entry carries its own rate, so a price rise never rewrites old bills.
@@ -348,7 +354,7 @@
   }
 
   const api = { dateKey, monthOf, parseKey, daysInMonth, monthDates, addMonths, addDays, round2,
-    isAway, isDue, unmarkedDays, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
+    isAway, isDue, unmarkedDays, roundDay, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
     encodeBill, decodeBill, cleanBill, houseBook, riderPrices, farmPrices, compareBill, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;

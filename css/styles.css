@@ -66,14 +66,14 @@ nav button[aria-current] { color:var(--tint); box-shadow:inset 0 4px var(--tint)
 .page { list-style:none; margin:8px -16px; padding:0; position:relative; border-top:1px solid var(--rule); }
 .page:not(.plain)::before { content:""; position:absolute; inset-block:0; inset-inline-start:46px; border-inline-start:2px solid var(--margin); }
 .page li { display:flex; align-items:center; min-height:72px; border-bottom:1px solid var(--rule); padding-inline-end:16px; gap:8px; } .page.plain li { padding-inline-start:16px; }
-.no { width:46px; text-align:center; color:var(--soft); flex:none; font-size:16px; }
+.page li > .no { width:46px; text-align:center; color:var(--soft); flex:none; font-size:16px; }
 .who { flex:1; min-width:0; text-align:start; padding:8px 0 8px 10px; } [dir=rtl] .who { padding:8px 10px 8px 0; } .plain .who { padding-inline:0; }
 .who b, .who small { display:block; overflow-wrap:anywhere; } .who b { font-weight:650; } .faded .who, .faded .no { opacity:.6; }
-.marks { display:flex; flex-direction:column; gap:6px; padding:8px 0; flex:none; } .pair { display:flex; gap:6px; flex:none; }
+.marks { display:flex; flex-direction:column; gap:6px; padding:8px 0; flex:none; }
 .mark { min-width:104px; padding:3px 10px; border:2px dashed var(--soft); border-radius:6px; font-weight:700; line-height:1.15; } :lang(ur) .mark { line-height:1.7; }
 .mark small { display:block; color:inherit; font-size:14px; }
 .mark.yes { border:2px solid var(--ink); background:var(--ink-bg); color:var(--ink); } .mark.no { border:2px solid var(--bad); color:var(--bad); } .mark.off { border-color:transparent; color:var(--soft); font-weight:500; }
-.pair .mark { min-width:78px; } .balance { font-weight:750; text-align:end; flex:none; } .move { display:flex; }
+.balance { font-weight:750; text-align:end; flex:none; } .move { display:flex; }
 .roles .who { display:flex; align-items:center; gap:18px; padding:20px 0; } .roles .i { width:36px; height:36px; color:var(--tint); } .roles b { font-size:21px; }
 .cover { background:var(--cover); color:#fff; margin:-8px -16px 0; padding:20px 16px 26px; display:flex; align-items:center; gap:18px; } .cover h2 { font-size:30px; } .cover .can { width:74px; } .cover .can .edge { stroke:#fff; } .cover .can .milk { fill:#fff; }
 .start { text-align:center; padding:40px 0; } .start p { margin:12px 0; font-size:20px; }
@@ -93,10 +93,11 @@ nav button[aria-current] { color:var(--tint); box-shadow:inset 0 4px var(--tint)
 .grid .now { background:var(--now); } .grid .no, .grid td.no button { color:var(--bad); } .grid .sum { font-weight:750; }
 .gap { display:block; width:7px; height:7px; border-radius:50%; background:var(--margin); margin:auto; }
 
-.calendar { display:grid; grid-template-columns:repeat(7,1fr); margin:4px -8px 16px; border-top:1px solid var(--rule); border-left:1px solid var(--rule); } .calendar > small { text-align:center; padding:6px 0; } .calendar > * { border-right:1px solid var(--rule); border-bottom:1px solid var(--rule); }
-.calendar button { min-height:62px; padding:2px; } .calendar button small, .calendar b { display:block; } .calendar b { font-size:21px; font-weight:750; min-height:27px; }
+.calendar { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); margin:4px -8px 16px; border-top:1px solid var(--rule); border-left:1px solid var(--rule); } .calendar > small { text-align:center; padding:6px 0; } .calendar > * { border-right:1px solid var(--rule); border-bottom:1px solid var(--rule); }
+/* Every box is the same size whatever is written in it: a number, a cross, a tick or nothing. */
+.calendar button { height:62px; padding:2px; overflow:hidden; } .calendar button small, .calendar b { display:block; line-height:1.3; } .calendar b { font-size:clamp(15px,5vw,21px); font-weight:750; height:27px; line-height:27px; }
 .calendar .yes { color:var(--ink); background:var(--ink-bg); } .calendar .no, .calendar .gapday b { color:var(--bad); } .calendar .now { box-shadow:inset 0 0 0 3px var(--cover); }
-.ask { margin:0 -16px; padding:20px 16px 12px; background:var(--desk); } .ask h2 { font-size:32px; margin:2px 0 8px; } .ask.done h2 { color:var(--ink); }
+.canline { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0 12px; }
 .diff { width:100%; border-collapse:collapse; } .diff th, .diff td { text-align:start; border-bottom:1px solid var(--rule); padding:2px 6px 2px 0; font-weight:600; } .diff thead th { color:var(--soft); font-size:16px; }
 .bars { display:flex; align-items:flex-end; gap:3px; height:150px; margin-bottom:16px; } .bars div { flex:1; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; } .bars i { width:100%; background:var(--ink); border-radius:2px 2px 0 0; } .bars small { height:18px; font-size:13px; }
 .entry { width:100%; border-collapse:collapse; } .entry th { text-align:start; font-weight:650; padding:4px 0; } .entry thead th { padding-inline-start:8px; } .entry td { padding:4px 0 4px 8px; width:36%; } [dir=rtl] .entry td { padding:4px 8px 4px 0; } .entry input { width:100%; }

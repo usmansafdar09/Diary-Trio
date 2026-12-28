@@ -14,7 +14,7 @@
   const LANG = 'dairytrio.lang';
   let demo = false, person = null, S = C.blank(), grouped = null;
   S.lang = store.getItem(LANG) === 'ur' ? 'ur' : 'en';
-  const view = { door: null, mode: null, tab: null, date: today(), month: C.monthOf(today()), shift: new Date().getHours() < 14 ? 'am' : 'pm', left: false, q: '' };
+  const view = { door: null, mode: null, tab: null, date: today(), month: C.monthOf(today()), shift: new Date().getHours() < 14 ? 'am' : 'pm', day: false, left: false, q: '' };   // day: the round shows one day's homes, not its calendar
 
   // Milk is often bought "by the kilo", with 1 kg meaning 1 litre. The choice swaps labels, never numbers.
   let unit = store.getItem('dairytrio.unit') === 'kg' ? 'kg' : 'litre';
@@ -86,7 +86,7 @@
     sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>', moon: '<path d="M20 14A8 8 0 0 1 10 4a8 8 0 1 0 10 10z"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
     up: '<path d="M6 14l6-6 6 6"/>', down: '<path d="M6 10l6 6 6-6"/>', check: '<path d="M5 13l4 4L19 7"/>', plus: '<path d="M12 5v14M5 12h14"/>',
   };
-  PATHS.today = PATHS.milking; PATHS.bill = PATHS.costs;
+  PATHS.bill = PATHS.costs;
   // Drawn in the text colour, so the logo suits any cover.
   const LOGO = '<svg viewBox="0 0 100 100" aria-hidden="true"><path fill="currentColor" d="M10 15.5H28A3 3 0 0 1 31 18.5V20.5A3 3 0 0 1 28 23.5H10A3 3 0 0 1 7 20.5V18.5A3 3 0 0 1 10 15.5ZM10 26.5H28Q35 31.5 35 41.5V55.5H3V41.5Q3 31.5 10 26.5ZM44.5 22.5H56.5A2.5 2.5 0 0 1 59 25V26A2.5 2.5 0 0 1 56.5 28.5H44.5A2.5 2.5 0 0 1 42 26V25A2.5 2.5 0 0 1 44.5 22.5ZM43.5 31.5H57.5Q57.5 38.5 62 44.5V55.5H39V44.5Q43.5 38.5 43.5 31.5ZM66 40.5H97L95.6 55.5H67.4ZM3 61.5H35V79.5Q35 84.5 30 84.5H8Q3 84.5 3 79.5ZM39 61.5H62V79.5Q62 84.5 57 84.5H44Q39 84.5 39 79.5ZM67.95 61.5H95.05L93.2 81.5Q93 84.5 90 84.5H73Q70 84.5 69.8 81.5Z"/></svg>';
   $('#mark').innerHTML = LOGO;
@@ -143,6 +143,16 @@
     on(el, '[data-date]', (b) => { view.date = C.addDays(view.date, +b.dataset.date); render(); });
     on(el, '[data-month]', (b) => { view.month = C.addMonths(view.month, +b.dataset.month); render(); });
   }
+  // One month of equal boxes, for the home and the rider. cell(day) gives [class, mark] for days up to today.
+  const calendar = (cell) => {
+    const dates = C.monthDates(view.month), now = today(), offset = (C.parseKey(dates[0]).getDay() + 6) % 7;   // Monday first
+    return `<div class="calendar" dir="ltr">
+      ${['2024-01-01', '2024-01-02', '2024-01-03', '2024-01-04', '2024-01-05', '2024-01-06', '2024-01-07'].map((k) => `<small>${weekday(k)}</small>`).join('')}
+      ${'<span></span>'.repeat(offset)}${dates.map((k) => {
+        const [cls, mark] = k > now ? ['', ''] : cell(k);
+        return `<button data-day="${k}" ${k > now ? 'disabled' : ''} class="${cls} ${k === now ? 'now' : ''}"><small>${Number(k.slice(8))}</small><b>${mark}</b></button>`;
+      }).join('')}${'<span></span>'.repeat((7 - (offset + dates.length) % 7) % 7)}</div>`;
+  };
   const lines = (rows) => `<dl class="lines">${rows.map(([l, v, cls]) => `<div class="${cls || ''}"><dt>${l}</dt><dd>${v}</dd></div>`).join('')}</dl>`;
 
   // The can shows what is still unaccounted for. A rider reads it like the real one.
@@ -220,22 +230,56 @@
   }
 
   /* ---------- rider: round ---------- */
+  // Every active home is listed. One with no milk in this shift has no marks, and says when its milk is due.
   function roundStops() {
     const { date, shift } = view;
-    return S.customers.filter((c) => c.active).flatMap((c) => {
+    return S.customers.filter((c) => c.active).map((c) => {
       const milks = new Set(c.plan.filter((p) => p.shift === shift).map((p) => p.milk));
       // Extra milk outside the usual plan still belongs on the round once marked.
       entriesOf(c.id).forEach((e) => { if (e.date === date && e.shift === shift) milks.add(e.milk); });
-      if (!milks.size) return [];
       const marks = [...milks].map((milk) => ({ milk, entry: S.entries[eKey(c.id, date, shift, milk)],
         plan: c.plan.find((p) => p.shift === shift && p.milk === milk) }));
       const due = C.isDue(c, date);
-      return [{ c, marks, due, open: due && marks.some((m) => m.plan && !m.entry) }];
+      return { c, marks, due, open: due && marks.some((m) => m.plan && !m.entry) };
     });
   }
+  // Round opens on the month, like the home's calendar. Tapping a day opens that day's homes.
   function screenRound(el) {
     if (!S.customers.length) return emptyHouses(el);
-    const { date, shift } = view;
+    if (view.day) return screenRoundDay(el);
+    const now = today(), left = C.roundDay(S, now).left;
+    // The can holds today's milk, morning and evening together.
+    const loaded = sum(S.loads.filter((l) => l.date === now), (l) => l.qty), given = sum(allEntries().filter((e) => e.date === now), (e) => e.qty);
+    el.innerHTML = `<section class="canbox">${can(loaded ? (loaded - given) / loaded : 0)}
+        <div>${lines([[t('loaded'), lit(loaded)], [t('given'), lit(given)], [t('inCan'), lit(loaded - given), loaded - given < 0 && loaded ? 'strong danger' : 'strong']])}
+        <button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button></div></section>
+      <button class="btn" data-day="${now}">${t('todayHomes')}${left ? ` (${left} ${t('leftHomes')})` : ''}</button>
+      ${awayToday().length ? `<button class="textbtn" data-away>${t('awayPop')}: ${awayToday().length}. ${t('check')}</button>` : ''}
+      ${asks.length && online() ? `<button class="textbtn" data-asks>${t('asksTitle')}: ${asks.length}. ${t('check')}</button>` : ''}
+      ${monthStepper()}${calendar((k) => {
+        const d = C.roundDay(S, k);
+        return !d.homes ? ['', ''] : !d.left ? ['yes', '✓'] : [k < now ? 'gapday' : '', d.left];
+      })}<p class="note">${t('roundHint')}</p>`;
+    wireSteppers(el);
+    on(el, '[data-day]', (b) => { Object.assign(view, { date: b.dataset.day, day: true, left: false, q: '' }); render(); scrollTo(0, 0); });
+    on(el, '[data-load]', () => { view.date = now; shiftsOf(now); editLoads(); });
+    on(el, '[data-away]', () => checkAway());
+    on(el, '[data-asks]', checkAsks);
+  }
+  // Morning and evening are offered only to a rider who uses both; with one in use, that one is chosen.
+  function shiftsOf(date) {
+    const used = C.SHIFTS.filter((s) => S.customers.some((c) => c.active && c.plan.some((p) => p.shift === s))
+      || allEntries().some((e) => e.date === date && e.shift === s) || S.loads.some((l) => l.date === date && l.shift === s));
+    if (used.length === 1) view.shift = used[0];
+    return used;
+  }
+  // Back to the month the open day belongs to.
+  function closeDay() {
+    if (view.day) view.month = C.monthOf(view.date);
+    view.day = false;
+  }
+  function screenRoundDay(el) {
+    const { date } = view, used = shiftsOf(date), { shift } = view;
     const stops = roundStops();
     const loads = S.loads.filter((l) => l.date === date && l.shift === shift);
     const loaded = sum(loads, (l) => l.qty);
@@ -243,15 +287,13 @@
     const open = stops.filter((s) => s.open);
     const q = view.q.trim().toLowerCase();
     const shown = stops.filter((s) => (!view.left || s.open) && (!q || (s.c.name + ' ' + s.c.area).toLowerCase().includes(q)));
-    el.innerHTML = `${dayStepper()}${seg('shift', C.SHIFTS, shift)}
-      <section class="canbox">${can(loaded ? (loaded - given) / loaded : 0)}
-        <div>${lines([[t('loaded'), lit(loaded)], [t('given'), lit(given)], [t('inCan'), lit(loaded - given), loaded - given < 0 && loaded ? 'strong danger' : 'strong']])}
-        <button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button></div></section>
+    el.innerHTML = `${dayStepper()}${used.length > 1 ? seg('shift', C.SHIFTS, shift) : ''}
+      ${open.length ? `<button class="btn" data-rest>${icon('check')}&nbsp;${t(open.length === stops.filter((s) => s.due && s.marks.some((m) => m.plan)).length ? 'allGot' : 'markRest')} (${open.length})</button>`
+        : stops.some((s) => s.marks.some((m) => m.entry)) ? `<p class="note ok">${t('roundDone')}</p>` : ''}
+      <div class="canline"><button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button>${loaded ? `<span>${t('inCan')} <b>${lit(loaded - given)}</b></span>` : ''}</div>
       ${loaded && given > loaded ? `<p class="note danger">${t('overCan')}</p>` : ''}
-      ${date === today() && awayToday().length ? `<button class="textbtn" data-away>${t('awayPop')}: ${awayToday().length}. ${t('check')}</button>` : ''}
-      ${asks.length && online() ? `<button class="textbtn" data-asks>${t('asksTitle')}: ${asks.length}. ${t('check')}</button>` : ''}
-      <div class="tools"><input type="search" placeholder="${t('search')}" aria-label="${t('search')}" value="${esc(view.q)}">
-        <button class="toggle" data-left aria-pressed="${view.left}">${t('remaining')} <b>${open.length}</b></button></div>
+      ${stops.length > 8 ? `<div class="tools"><input type="search" placeholder="${t('search')}" aria-label="${t('search')}" value="${esc(view.q)}">
+        <button class="toggle" data-left aria-pressed="${view.left}">${t('remaining')} <b>${open.length}</b></button></div>` : ''}
       <ol class="page">${shown.map((s) => `<li class="${s.due || s.marks.some((m) => m.entry) ? '' : 'faded'}">
         <span class="no">${S.customers.indexOf(s.c) + 1}</span>
         <button class="who" data-open="${s.c.id}"><b>${esc(s.c.name)}</b><small>${esc(s.c.area)}</small></button>
@@ -261,15 +303,11 @@
           if (m.entry) return `<button class="mark ${m.entry.qty ? 'yes' : 'no'}" data-edit ${id}>${m.entry.qty ? lit(m.entry.qty) : t('noMilk')}${kind}</button>`;
           if (!s.due) return `<button class="mark off" data-edit ${id}>${t(C.isAway(s.c, date) ? 'away' : 'notToday')}</button>`;
           return `<button class="mark" data-give ${id}>${lit(m.plan.qty)}${kind}</button>`;
-        }).join('')}</span></li>`).join('')}</ol>
-      ${shown.length ? '' : `<p class="empty">${t(!stops.length ? 'noHouseShift' : q ? 'noMatch' : 'roundDone')}</p>`}
-      ${open.length ? `<button class="btn line" data-rest>${t('markRest')} (${open.length})</button>`
-        : stops.length && !view.left ? `<p class="note ok">${t('roundDone')}</p>` : ''}`;
+        }).join('') || `<button class="mark off" data-open="${s.c.id}">${t(C.isAway(s.c, date) ? 'away' : shift === 'am' ? 'pm' : 'am')}</button>`}</span></li>`).join('')}</ol>
+      ${shown.length ? '' : `<p class="empty">${t(!stops.length ? 'noHouses' : q ? 'noMatch' : 'roundDone')}</p>`}`;
     wireSteppers(el);
     on(el, '[data-shift]', (b) => { view.shift = b.dataset.shift; render(); });
     on(el, '[data-left]', () => { view.left = !view.left; render(); });
-    on(el, '[data-away]', () => checkAway());
-    on(el, '[data-asks]', checkAsks);
     on(el, '[type=search]', (i) => {
       view.q = i.value; render();
       const n = $('[type=search]', el); n.focus(); n.setSelectionRange(n.value.length, n.value.length);
@@ -282,7 +320,7 @@
     on(el, '[data-rest]', () => change(`${open.length} ${t('marked')}`,
       () => open.forEach((s) => s.marks.forEach((m) => { if (m.plan && !m.entry) give(s.c, m.plan); }))));
     on(el, '[data-edit]', (b) => editDelivery(house(b.dataset.c), date, shift, b.dataset.m));
-    on(el, '[data-open]', (b) => { const s = stops.find((x) => x.c.id === b.dataset.open); editDelivery(s.c, date, shift, s.marks[0].milk); });
+    on(el, '[data-open]', (b) => { const s = stops.find((x) => x.c.id === b.dataset.open); editDelivery(s.c, date, shift, s.marks[0]?.milk || s.c.plan[0]?.milk || 'mix'); });
     on(el, '[data-load]', () => editLoads());
   }
 
@@ -290,7 +328,8 @@
     const { date, shift } = view;
     const loads = S.loads.filter((l) => l.date === date && l.shift === shift);
     const last = S.loads.filter((l) => !l.own).pop();
-    openSheet(t('addLoad'), `${niceDate(date)}, ${t(shift)}`, `${recordList(loads.map((l) => ({ id: l.id, label: esc(l.own ? farmTitle() : l.farm), value: `${lit(l.qty)} ${money(l.qty * l.rate)}` })))}
+    const loaded = sum(loads, (l) => l.qty), given = sum(allEntries().filter((e) => e.date === date && e.shift === shift), (e) => e.qty);
+    openSheet(t('addLoad'), `${niceDate(date)}, ${t(shift)}`, `${loaded ? lines([[t('loaded'), lit(loaded)], [t('given'), lit(given)], [t('inCan'), lit(loaded - given), loaded < given ? 'strong danger' : 'strong']]) : ''}${recordList(loads.map((l) => ({ id: l.id, label: esc(l.own ? farmTitle() : l.farm), value: `${lit(l.qty)} ${money(l.qty * l.rate)}` })))}
       ${linked() ? `<button class="btn" data-own>${t('fromMyFarm')}</button><h3>${t('otherFarms')}</h3>` : ''}
       <form>${nameField(t('farmName'), S.loads.filter((l) => !l.own).map((l) => l.farm), last?.farm)}
       <div class="two">${numField(t('litres'), 'qty', '')}${numField(t('rate'), 'rate', last?.rate || '')}</div>
@@ -649,8 +688,8 @@
     () => { if (v) S.me.entries[k] = v; else delete S.me.entries[k]; });
   function editMine(k) {
     const cur = S.me.entries[k];
-    openSheet(niceDate(k), esc(S.me.supplier), `${qtyForm(cur?.qty > 0 ? cur.qty : S.me.qty, cur?.rate || S.me.rate)}
-      <div class="two"><button class="btn line danger" data-none>${t('noMilk')}</button>${cur ? `<button class="btn line" data-erase>${t('erase')}</button>` : ''}</div>`, (el) => {
+    openSheet(niceDate(k), esc(S.me.supplier), `<div class="two"><button class="btn line danger" data-none>${t('noMilk')}</button>${cur ? `<button class="btn line" data-erase>${t('erase')}</button>` : ''}</div>
+      ${qtyForm(cur?.qty > 0 ? cur.qty : S.me.qty, cur?.rate || S.me.rate)}`, (el) => {
       const set = (v) => { sheet.close(); markMine(k, v); };
       wireQty(el, set);
       on(el, '[data-none]', () => set({ qty: 0, rate: cur?.rate || S.me.rate }));
@@ -672,41 +711,24 @@
   }
   const settingsLine = () => `<button class="textbtn" data-mine><span>${t('mySettings')}: ${lit(S.me.qty)}, ${money(S.me.rate)}, ${t(S.me.freq)}</span></button>`;
 
-  function screenMyDay(el) {
-    const now = today(), cur = S.me.entries[now], due = C.isDue(S.me, now);
-    const gaps = C.unmarkedDays(S.me, S.me.entries, C.monthOf(now), now).filter((k) => k !== now);
-    el.innerHTML = `<section class="ask ${cur ? 'done' : ''}"><p>${niceDate(now)}</p>
-      ${cur ? `<h2>${t('markedAs')}: ${cur.qty ? lit(cur.qty) : t('noMilk')}</h2><button class="btn line" data-change>${t('change')}</button>`
-        : `<h2>${t('cameQ')}</h2>${due ? '' : `<p>${t('notDueMe')}</p>`}
-        <button class="btn" data-yes>${t('came')} (${lit(S.me.qty)})</button>
-        <div class="two"><button class="btn line danger" data-no>${t('notCame')}</button><button class="btn line" data-change>${t('change')}</button></div>`}</section>
-      ${joined.length && S.me.bills[C.monthOf(now)]?.days[Number(now.slice(8))] !== undefined ? `<p class="note ok">${t('riderToday')}: ${S.me.bills[C.monthOf(now)].days[Number(now.slice(8))] ? lit(S.me.bills[C.monthOf(now)].days[Number(now.slice(8))]) : t('noMilk')}</p>` : ''}
-      ${gaps.length ? `<h3>${t('forgot')} (${gaps.length})</h3><ul class="page plain">${gaps.map((k) => `<li><button class="who" data-day="${k}"><b>${niceDate(k)}</b></button>
-        <span class="pair"><button class="mark" data-gap="${k}">${lit(S.me.qty)}</button><button class="mark no" data-gapno="${k}">${t('noMilk')}</button></span></li>`).join('')}</ul>`
-        : `<p class="note ok">${t('allMarked')}</p>`}<button class="btn line" data-nothome>${t('notHome')}</button>${settingsLine()}`;
-    const usual = () => ({ qty: S.me.qty, rate: S.me.rate }), none = () => ({ qty: 0, rate: S.me.rate });
-    on(el, '[data-yes]', () => markMine(now, usual()));
-    on(el, '[data-nothome]', tellAway);
-    on(el, '[data-no]', () => markMine(now, none()));
-    on(el, '[data-change]', () => editMine(now));
-    on(el, '[data-day]', (b) => editMine(b.dataset.day));
-    on(el, '[data-gap]', (b) => markMine(b.dataset.gap, usual()));
-    on(el, '[data-gapno]', (b) => markMine(b.dataset.gapno, none()));
-    on(el, '[data-mine]', mySettings);
-  }
   const myStatement = () => C.statement(Object.entries(S.me.entries).map(([date, e]) => ({ date, ...e })), S.me.payments, view.month);
   function screenMyMonth(el) {
-    const dates = C.monthDates(view.month), st = myStatement(), now = today();
-    const offset = (C.parseKey(dates[0]).getDay() + 6) % 7;                 // Monday first
-    el.innerHTML = `${monthStepper()}<div class="calendar" dir="ltr">
-      ${['2024-01-01', '2024-01-02', '2024-01-03', '2024-01-04', '2024-01-05', '2024-01-06', '2024-01-07'].map((k) => `<small>${weekday(k)}</small>`).join('')}
-      ${'<span></span>'.repeat(offset)}${dates.map((k) => {
-        const e = S.me.entries[k], gap = !e && k < now && C.isDue(S.me, k);
-        return `<button data-day="${k}" ${k > now ? 'disabled' : ''} class="${e ? (e.qty ? 'yes' : 'no') : gap ? 'gapday' : ''} ${k === now ? 'now' : ''}"><small>${Number(k.slice(8))}</small><b>${e ? (e.qty ? num(e.qty) : '✕') : gap ? '?' : ''}</b></button>`;
-      }).join('')}</div>
-      ${lines([[t('daysMilk'), `<bdi dir="ltr">${st.days} / ${dates.length}</bdi>`], [t('litres'), num(st.litres)], [t('thisMonth'), money(st.amount), 'strong']])}${settingsLine()}`;
+    const st = myStatement(), now = today(), gaps = new Set(C.unmarkedDays(S.me, S.me.entries, view.month, now));
+    const rider = joined.length ? S.me.bills[C.monthOf(now)]?.days[Number(now.slice(8))] : undefined;
+    el.innerHTML = `${monthStepper()}<p class="note">${t('tapDay')}</p>${calendar((k) => {
+      const e = S.me.entries[k];
+      return e ? (e.qty ? ['yes', num(e.qty)] : ['no', '✕']) : gaps.has(k) && k < now ? ['gapday', '?'] : ['', ''];
+    })}
+      ${rider !== undefined ? `<p class="note ok">${t('riderToday')}: ${rider ? lit(rider) : t('noMilk')}</p>` : ''}
+      ${lines([[t('daysMilk'), `<bdi dir="ltr">${st.days} / ${C.daysInMonth(view.month)}</bdi>`], [t('litres'), num(st.litres)], [t('thisMonth'), money(st.amount), 'strong']])}
+      <button class="btn line" data-nothome>${t('notHome')}</button>${settingsLine()}`;
     wireSteppers(el);
-    on(el, '[data-day]', (b) => editMine(b.dataset.day));
+    // An empty day takes the usual milk in one tap. A written day opens, to change it.
+    on(el, '[data-day]', (b) => {
+      const k = b.dataset.day;
+      if (S.me.entries[k]) editMine(k); else markMine(k, { qty: S.me.qty, rate: S.me.rate });
+    });
+    on(el, '[data-nothome]', tellAway);
     on(el, '[data-mine]', mySettings);
   }
   function screenMyBill(el) {
@@ -1012,7 +1034,8 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   function openMenu() {
-    const adds = demo ? [] : ['farm', 'delivery', 'me'].filter((r) => !roles().includes(r));
+    // Someone buying milk at home is not offered a farm or a round.
+    const adds = demo || S.role === 'me' ? [] : ['farm', 'delivery', 'me'].filter((r) => !roles().includes(r));
     openSheet(esc(person?.name || t('menu')), person ? `<bdi>+${esc(person.phone)}</bdi>` : '', `${S.role === 'delivery' ? `<form>${field(t('myName'), 'myname', S.name, 'text', 'maxlength="60"')}<button class="btn line">${t('save')}</button></form>
         <button class="btn line" data-rate>${t('bulkRate')}</button>` : ''}
       ${adds.map((r) => `<button class="btn line" data-addrole="${r}">${t(DOORS[r].add)}</button>`).join('')}
@@ -1079,7 +1102,7 @@
     delivery: [['round', screenRound], ['register', screenRegister], ['khata', screenKhata], ['houses', screenHouses]],
     farm: [['milking', screenMilking], ['month', screenFarmMonth], ['khata', screenFarmKhata], ['costs', screenCosts]],
     both: [['business', screenBoth]],
-    me: [['today', screenMyDay], ['month', screenMyMonth], ['bill', screenMyBill]],
+    me: [['month', screenMyMonth], ['bill', screenMyBill]],
   };
   /* ---------- three doors: each kind of user has their own login page ---------- */
   const DOORS = {
@@ -1203,14 +1226,14 @@
     const lang = S.lang;
     person = A.get(id); demo = false; seen = A.raw(id); S = parsed(seen) || C.blank();
     Object.assign(S, { lang, role });
-    view.door = null; view.mode = null; view.tab = null; A.remember(id, role); save(); setHash(''); render();
+    view.door = null; view.mode = null; view.tab = null; view.day = false; A.remember(id, role); save(); setHash(''); render();
     if (pendingBill) { const b = pendingBill; pendingBill = null; takeBill(b); }
   }
   function logout() {
     if (person && CL.ready) stopPush(person.id).catch(() => {});       // the next person gets no one else's alerts
     asks = []; houses = []; joined = []; sent.clear(); A.logout(); const lang = S.lang; person = null; S = C.blank(); S.lang = lang; view.door = null; view.tab = null; view.q = ''; render();
   }
-  function switchTo(role) { S.role = role; view.tab = null; if (person) A.remember(person.id, role); save(); render(); }
+  function switchTo(role) { S.role = role; view.tab = null; view.day = false; if (person) A.remember(person.id, role); save(); render(); }
   function offerRole(role, parent) {
     openSheet(t(DOORS[role].add), t(DOORS[role].hint), `<form>${role === 'farm' ? field(t('yourFarm'), 'farmname', S.farm.name, 'text', 'maxlength="60"') : ''}
       ${role !== 'me' ? `<p class="note">${t('alsoHint')}</p>` : ''}<button class="btn">${t(DOORS[role].add)}</button></form>`, (el) => on(el, 'form', (form, e) => {
@@ -1219,7 +1242,7 @@
       person = A.addRoles(person.id, [role]); switchTo(role);
     }, 'submit'), parent);
   }
-  function startDemo() { demo = true; person = null; S = demoState(C, S.lang); S.role = 'delivery'; view.door = null; view.shift = 'am'; view.tab = null; setHash(''); render(); }
+  function startDemo() { demo = true; person = null; S = demoState(C, S.lang); S.role = 'delivery'; view.door = null; view.shift = 'am'; view.tab = null; view.day = false; setHash(''); render(); }
 
   function leaveDemo() { demo = false; const s = A.session(); if (s) enter(s.person.id, s.role); else logout(); }
 
@@ -1244,11 +1267,11 @@
   const depth = () => {
     const tabs = ROLES[S.role];
     if (!tabs) return view.door ? 1 : 0;
-    return (demo ? 1 : 0) + (view.tab !== tabs[0][0] ? 1 : 0);
+    return (demo ? 1 : 0) + (view.day || view.tab !== tabs[0][0] ? 1 : 0);
   };
   function goUp() {
     const tabs = ROLES[S.role];
-    if (tabs && view.tab !== tabs[0][0]) { view.tab = null; render(); } else if (demo) leaveDemo(); else if (view.door) openDoor(null);
+    if (tabs && view.day) { closeDay(); render(); scrollTo(0, 0); } else if (tabs && view.tab !== tabs[0][0]) { view.tab = null; render(); } else if (demo) leaveDemo(); else if (view.door) openDoor(null);
   }
   let settling = false;                                  // true while our own history.go() is on its way
   let starting = true;                                   // history waits until the first screen is decided
@@ -1295,9 +1318,10 @@
     }
     const current = tabs.find(([k]) => k === view.tab) || tabs[0];
     view.tab = current[0];
+    if (view.tab !== 'round') view.day = false;
     $('#title').textContent = t(view.tab);
     nav.innerHTML = tabs.length < 2 ? '' : tabs.map(([k]) => `<button data-tab="${k}" ${k === view.tab ? 'aria-current="page"' : ''}>${icon(k)}<span>${t(k)}</span></button>`).join('');
-    on(nav, 'button', (b) => { view.tab = b.dataset.tab; render(); });
+    on(nav, 'button', (b) => { closeDay(); view.tab = b.dataset.tab; render(); });
     // Keep the grid where the user was scrolled after marking a cell; otherwise show today.
     const id = `${S.role}.${view.tab}.${view.month}.${S.lang}`, old = $('.grid', main), pos = old && drawn === id && [old.scrollLeft, old.scrollTop];
     // Each screen gets a fresh element, so old listeners can never pile up.

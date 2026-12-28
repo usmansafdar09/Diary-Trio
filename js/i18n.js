@@ -62,7 +62,8 @@ const STRINGS = {
   markRest: ['Mark the rest as given', 'باقی سب کو دیا لکھیں'], marked: ['marked', 'لکھ دیا'],
   noMilk: ['No milk', 'ناغہ'], erase: ['Erase', 'مٹائیں'], away: ['Away', 'چھٹی پر'], notToday: ['Not today', 'آج باری نہیں'],
   roundDone: ['Round finished. Every house is marked.', 'پھیرا مکمل۔ سب گھر لکھے گئے۔'],
-  noHouseShift: ['No houses in this shift.', 'اس وقت کوئی گھر نہیں۔'],
+  todayHomes: ['Today’s homes', 'آج کے گھر'], leftHomes: ['left', 'باقی'], allGot: ['All homes got milk', 'سب گھروں کو دودھ دیا'],
+  roundHint: ['Tap a day to see its homes. ✓ means every home is written. A number is how many homes are left.', 'گھر دیکھنے کے لیے دن دبائیں۔ ✓ یعنی سب گھر لکھے گئے۔ عدد یعنی اتنے گھر باقی ہیں۔'],
   noMatch: ['No house matches.', 'کوئی گھر نہیں ملا۔'],
   byRupees: ['Or by rupees', 'یا روپوں میں'],
   // houses
@@ -95,9 +96,7 @@ const STRINGS = {
   noSales: ['No sales written for this day.', 'آج کوئی فروخت نہیں لکھی۔'], noCosts: ['No costs written this month.', 'اس مہینے کوئی خرچہ نہیں لکھا۔'],
   noFarmMonth: ['Nothing written this month.', 'اس مہینے کچھ نہیں لکھا۔'], perDay: ['Litres each day', 'روزانہ لیٹر'],
   // household
-  cameQ: ['Did milk come?', 'دودھ آیا؟'], came: ['Yes, milk came', 'جی، آیا'], notCame: ['No milk', 'نہیں آیا'],
-  markedAs: ['Marked', 'لکھ دیا'], change: ['Change', 'بدلیں'], notDueMe: ['No milk expected today.', 'آج دودھ کی باری نہیں۔'],
-  forgot: ['Days you have not marked', 'جو دن نہیں لکھے'], allMarked: ['Every day this month is marked.', 'اس مہینے کے سب دن لکھے ہیں۔'],
+  tapDay: ['Tap a day when milk came. Tap it again to change it.', 'جس دن دودھ آیا، وہ دن دبائیں۔ بدلنے کے لیے دوبارہ دبائیں۔'],
   mySettings: ['My usual milk', 'میرا معمول'], supplier: ['Rider name', 'دودھ والے کا نام'],
   riderBill: ['Rider\'s bill', 'دودھ والے کا بل'], myRecord: ['My record', 'میرا حساب'], rider: ['Rider', 'دودھ والا'], me: ['Me', 'میں'],
   agree: ['Both records match.', 'دونوں حساب برابر ہیں۔'], differ: ['days are different', 'دن مختلف ہیں'],

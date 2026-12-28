@@ -42,7 +42,7 @@ A stock is something that builds up. Every main screen shows one.
 ### Delays and leverage
 
 The harm comes from delay: a missed day is found weeks later. The strongest place to act is not a nicer bill, it is shortening
-the time between the milk arriving and both sides recording it. "Days you have not marked" and the bill link do that now. Live sync (Phase 2) does it fully.
+the time between the milk arriving and both sides recording it. The "?" on unwritten days in the calendar and the bill link do that now. Live sync (Phase 2) does it fully.
 
 ### Rules that must always hold
 
@@ -132,6 +132,12 @@ The WhatsApp bill is one send: the bill picture with the written details as its 
 
 Menu, **Show milk in**. Many customers buy "a kilo" and mean a litre, so the choice changes only the words (screens, bill, bill picture, Excel). No number is converted and nothing stored changes. Strictly, 1 litre of milk weighs about 1.03 kg. The choice is kept per phone.
 
+## Calendars
+
+- **Home:** two pages, Month and Bill. Tapping an empty day writes the usual milk; tapping a written day opens it to change the amount or write "No milk".
+- **Rider:** Round opens on the same calendar. ✓ means every home is written, a number is how many homes are left. Tapping a day lists every active home, and one button gives the usual milk to all homes still unwritten in that shift. Homes that are away or not due are left out. Morning and Evening appear only if the rider uses both.
+- **Menu on the home page** does not offer to add a farm or a round. *Why:* people buying milk at home do not need them.
+
 ## Not at home
 
 - **Rider:** the first time Round is opened each day, a pop-up lists the houses marked away. For each, **Still away** or **Back, deliver** (which ends the absence yesterday, with Undo). A line on Round opens it again.
@@ -172,7 +178,7 @@ A home with online sharing can ask to be told when the rider writes today's milk
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v19 → v20).
+- After editing files, raise `CACHE` in `sw.js` (v21 → v22).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.

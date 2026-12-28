@@ -161,3 +161,17 @@ test('removing an account clears its records and only its records', () => {
   assert.deepStrictEqual([...m.keys()].sort(), ['dairytrio.data.b', 'dairytrio.people']);
   assert.deepStrictEqual(JSON.parse(m.get('dairytrio.people')).map((p) => p.id), ['b']);
 });
+
+test('rider calendar counts homes still to write', () => {
+  const S = C.blank();
+  const home = (id, plan, extra) => ({ id, active: true, freq: 'daily', startDate: '2026-12-01', awayFrom: '', awayTo: '', plan, ...extra });
+  const am = { milk: 'cow', shift: 'am', qty: 1, rate: 200 }, pm = { ...am, shift: 'pm' };
+  S.customers = [home('a', [am]), home('b', [am, pm]), home('c', [am], { active: false }), home('d', [am], { awayFrom: '2026-12-02', awayTo: '2026-12-02' })];
+  assert.deepEqual(C.roundDay(S, '2026-11-30'), { homes: 0, left: 0 });
+  assert.deepEqual(C.roundDay(S, '2026-12-01'), { homes: 3, left: 3 });
+  S.entries['a|2026-12-02|am|cow'] = { qty: 0, rate: 200 };       // "no milk" is written, so it is done
+  S.entries['b|2026-12-02|am|cow'] = { qty: 1, rate: 200 };
+  assert.deepEqual(C.roundDay(S, '2026-12-02'), { homes: 2, left: 1 });   // b still has its evening milk
+  S.entries['b|2026-12-02|pm|cow'] = { qty: 1, rate: 200 };
+  assert.deepEqual(C.roundDay(S, '2026-12-02'), { homes: 2, left: 0 });
+});
