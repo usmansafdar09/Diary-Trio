@@ -180,13 +180,10 @@ cython_debug/
 .cursorignore
 .cursorindexingignore
 
-# Internal notes: kept on this computer, not on GitHub
-LEGAL-BRIEF.md
-SECURITY-BRIEF.md
-PLAN.md
-RESEARCH.md
-SUPABASE-SETUP.md
-DATA-STORAGE.md
+# Only the README is public. Every other note stays on this computer.
+*.md
+!/README.md
+docs/
 
 # Not needed to run the site: kept on this computer only
 supabase/

@@ -3,7 +3,7 @@
 # Dairy Trio
 
 One milk register for the farm that produces the milk, the rider who delivers it and the home that buys it.
-English and Urdu, works offline. **Status: pilot build.** What is missing before a public launch is in [PLAN.md](docs/PLAN.md).
+English and Urdu, works offline. **Status: pilot build.**
 
 ## The system
 
@@ -42,7 +42,7 @@ A stock is something that builds up. Every main screen shows one.
 ### Delays and leverage
 
 The harm comes from delay: a missed day is found weeks later. The strongest place to act is not a nicer bill, it is shortening
-the time between the milk arriving and both sides recording it. The "?" on unwritten days in the calendar and the bill link do that now. Live sync (Phase 2) does it fully.
+the time between the milk arriving and both sides recording it. The "?" on unwritten days in the calendar and the bill link do that now. Online sharing does it fully.
 
 ### Rules that must always hold
 
@@ -79,7 +79,7 @@ One loop: a tap changes the state, the state is saved, the screen is drawn again
 | `index.html`, `css/styles.css` | Shell, loading screen, look | |
 | `sw.js`, `manifest.webmanifest` | Offline use and installing | On a weak signal it opens the saved copy after 3 seconds, and updates behind the scenes |
 | `tests/` | `node --test tests/core.test.js` | Wrong bills would lose trust quickly |
-| `brand/` | Logos, posts, brand and social guides | Not used by the app |
+| `brand/` | Logos, posts and video | Not used by the app |
 
 ### What is stored on the phone
 
@@ -157,23 +157,22 @@ The seller sets any price. A rider who buys sees the average buying rate, sellin
 
 ## Privacy and deleting
 
-- The privacy policy is inside the app (Menu, and the sign-up screen) in English and Urdu. It is a draft. If the app starts sending data anywhere, change the policy first.
+- The privacy policy is inside the app (Menu, and the sign-up screen) in English and Urdu. If the app starts sending data anywhere, change the policy first.
 - **Delete account** asks for the PIN, offers a backup, and removes that account's records from this phone, including the pre-account register it took over. It cannot reach backup files or messages already sent.
-- `docs/LEGAL-BRIEF.md` and `docs/SECURITY-BRIEF.md` are what to hand a lawyer and a security tester.
 
 ## Online sharing
 
-Setup is in `docs/SUPABASE-SETUP.md`. `js/config.js` holds the two settings, `js/cloud.js` does the talking, the numbered files in `supabase/migrations/` hold the tables and access rules (not on GitHub). *Why numbered:* each change runs once, in order, with `npx supabase db push`.
+`js/config.js` holds the two settings and `js/cloud.js` does the talking.
 
 - **How a home connects:** signing up or logging in also signs in online, with the PIN just typed. The rider sends a WhatsApp link (offered after adding a house, in Khata, and under the monthly bill of a home that has not joined). The home taps it, signs up, and is connected. The rider's marks then fill the home's calendar in green; the home's own marks are blue, and a red box is a day that differs. They are worked out by `homeDays()` in `js/core.js` and never saved as the home's own.
 - **What goes online, and when:** the number and scrambled PIN at sign-up or login. A house's name and record only after its link is sent. **Stop sharing** also keeps the link out of later bills.
-- **Why a link and not matching by number:** numbers are not verified, so anyone could sign up with a neighbour's. The first person to open a link takes it; the rider sees "Home has joined" and can stop it.
+- **Why a link and not matching by number:** the link goes to the home's own WhatsApp. The rider sees "Home has joined" and can stop it.
 - **Why the rider's phone stays in charge:** he is the person at the door. Online holds a copy of each shared house that only he can write. A home can read it and send requests; nothing changes until he accepts.
 - **Why a whole copy and not single entries:** edits, undo and days without signal all come out right by sending the latest copy again.
 - **Why no Supabase library:** a few plain web requests keep the app small and able to open offline.
 
 ## Notifications
-A home with online sharing can ask to be told when the rider writes today's milk. A database job runs each minute and sends only when the total has stayed the same for two minutes, so an undone tap tells nobody. A send that fails is tried up to five times. *Why the server sends:* the home's app is usually closed. Setup is in `docs/SUPABASE-SETUP.md`.
+A home with online sharing can ask to be told when the rider writes today's milk. A database job runs each minute and sends only when the total has stayed the same for two minutes, so an undone tap tells nobody. A send that fails is tried up to five times. *Why the server sends:* the home's app is usually closed.
 
 ## Watchdog
 
