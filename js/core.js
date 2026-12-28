@@ -51,15 +51,26 @@
 
   // Where one usual milk was written that day: its own shift, or the other one if it came early or late.
   // A home that takes the same milk in both shifts needs both written. Null: not written yet.
+  // A milk the home does not usually take stands in for the usual one, so changing a home's milk
+  // never reopens days already written.
   function writtenIn(S, c, key, p) {
-    const has = (shift) => S.entries[[c.id, key, shift, p.milk].join('|')], other = p.shift === 'am' ? 'pm' : 'am';
-    if (has(p.shift)) return p.shift;
-    return has(other) && !c.plan.some((x) => x.shift === other && x.milk === p.milk) ? other : null;
+    const has = (shift, milk) => S.entries[[c.id, key, shift, milk].join('|')], other = p.shift === 'am' ? 'pm' : 'am';
+    if (has(p.shift, p.milk)) return p.shift;
+    if (has(other, p.milk) && !c.plan.some((x) => x.shift === other && x.milk === p.milk)) return other;
+    const unusual = (shift) => MILKS.some((m) => has(shift, m) && !c.plan.some((x) => x.milk === m));
+    return unusual(p.shift) ? p.shift : unusual(other) && !c.plan.some((x) => x.shift === other) ? other : null;
   }
-  // Rider's calendar: homes expecting milk that day, and how many still have something unwritten.
+  // The usual milk as it stood that day: milk added later ("since") is not missing from earlier days.
+  function planOn(c, key) {
+    const then = c.plan.filter((p) => !p.since || key >= p.since);
+    return then.length ? then : c.plan;
+  }
+  // Rider's calendar: homes with milk that day, and how many still have something unwritten.
   function roundDay(S, key) {
     const due = S.customers.filter((c) => c.active && c.plan.length && isDue(c, key));
-    return { homes: due.length, left: due.filter((c) => c.plan.some((p) => !writtenIn(S, c, key, p))).length };
+    // A home written on a day it was not due still makes it a written day, not a blank one.
+    const extra = S.customers.filter((c) => !due.includes(c) && SHIFTS.some((s) => MILKS.some((m) => S.entries[[c.id, key, s, m].join('|')])));
+    return { homes: due.length + extra.length, left: due.filter((c) => planOn(c, key).some((p) => !writtenIn(S, c, key, p))).length };
   }
 
   /* ---------- money ---------- */
@@ -333,7 +344,7 @@
       id: c.id, name: text(c.name, 60), phone: text(c.phone, 20), area: text(c.area),
       // v1 had one quantity and no milk type or shift.
       plan: (raw.v === 1 ? [{ milk: 'mix', shift: 'am', qty: c.qty, rate: c.rate }] : arr(c.plan)).slice(0, 6)
-        .map((p) => ({ milk: pick(p.milk, MILKS), shift: pick(p.shift, SHIFTS), ...entry(p) })),
+        .map((p) => ({ milk: pick(p.milk, MILKS), shift: pick(p.shift, SHIFTS), ...entry(p), ...(isDate(p.since) ? { since: p.since } : {}) })),
       freq: pick(c.freq, ['daily', 'alternate']),
       startDate: isDate(c.startDate) ? c.startDate : dateKey(new Date()),
       active: c.active !== false,
@@ -392,7 +403,7 @@
   }
 
   const api = { dateKey, monthOf, parseKey, daysInMonth, monthDates, addMonths, addDays, round2,
-    isAway, isDue, unmarkedDays, writtenIn, roundDay, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
+    isAway, isDue, unmarkedDays, writtenIn, planOn, roundDay, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
     encodeBill, decodeBill, cleanBill, houseBook, riderPrices, farmPrices, compareBill, homeDays, riderMonth, removeHouse, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;

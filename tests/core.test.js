@@ -218,3 +218,20 @@ test('milk given in the other shift counts once', () => {
   assert.equal(C.writtenIn(S, S.customers[1], '2026-12-02', am), null);      // takes milk twice a day: morning is still open
   assert.deepEqual(C.roundDay(S, '2026-12-02'), { homes: 2, left: 1 });
 });
+
+test('the calendar tick survives changes to a house', () => {
+  const S = C.blank(), day = '2026-12-02', item = (milk, shift, since) => ({ milk, shift, qty: 1, rate: 200, ...(since ? { since } : {}) });
+  const c = { id: 'a', active: true, freq: 'daily', startDate: '2026-12-01', awayFrom: '', awayTo: '', plan: [item('buffalo', 'am')] };
+  S.customers = [c]; S.entries['a|2026-12-02|am|buffalo'] = { qty: 1, rate: 200 };
+  c.plan = [item('cow', 'am', '2026-12-02')];                                 // milk changed after marking
+  assert.deepEqual(C.roundDay(S, day), { homes: 1, left: 0 });
+  c.plan = [item('buffalo', 'am'), item('cow', 'pm', '2026-12-03')];          // evening milk added the next day
+  assert.deepEqual(C.roundDay(S, day), { homes: 1, left: 0 });
+  assert.deepEqual(C.roundDay(S, '2026-12-03'), { homes: 1, left: 1 });
+  c.plan = [item('buffalo', 'am'), item('cow', 'am')];                        // two milks, one written: still open
+  assert.equal(C.roundDay(S, day).left, 1);
+  c.startDate = '2026-12-05';                                                 // marked before its first day
+  assert.deepEqual(C.roundDay(S, day), { homes: 1, left: 0 });
+  c.plan = [item('cow', 'am', '2026-12-02')];
+  assert.equal(C.normalise(JSON.parse(JSON.stringify(S))).customers[0].plan[0].since, '2026-12-02');
+});

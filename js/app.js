@@ -242,14 +242,16 @@
   function roundStops() {
     const { date, shift } = view;
     return S.customers.filter((c) => c.active).map((c) => {
-      const milks = new Set(c.plan.filter((p) => p.shift === shift).map((p) => p.milk));
+      const usual = C.planOn(c, date), due = C.isDue(c, date);
+      const milks = new Set(usual.filter((p) => p.shift === shift).map((p) => p.milk));
       // Extra milk outside the usual plan still belongs on the round once marked.
       entriesOf(c.id).forEach((e) => { if (e.date === date && e.shift === shift) milks.add(e.milk); });
       const marks = [...milks].map((milk) => ({ milk, entry: S.entries[eKey(c.id, date, shift, milk)],
-        plan: c.plan.find((p) => p.shift === shift && p.milk === milk) }))
-        .map((m) => ({ ...m, done: !!m.entry || (!!m.plan && !!C.writtenIn(S, c, date, m.plan)) }));
-      const due = C.isDue(c, date);
-      return { c, marks, due, open: due && marks.some((m) => m.plan && !m.done) };
+        plan: usual.find((p) => p.shift === shift && p.milk === milk) }))
+        .map((m) => ({ ...m, done: m.entry ? shift : m.plan && C.writtenIn(S, c, date, m.plan) }))
+        .filter((m) => m.entry || m.done !== shift);           // another milk stood in for this one
+      const later = due && usual.some((p) => p.shift !== shift && !C.writtenIn(S, c, date, p));
+      return { c, marks, due, usual, later, open: due && marks.some((m) => m.plan && !m.done) };
     });
   }
   // With no load written, what is left in the can is unknown, so it is not shown. It is never less than nothing.
@@ -295,6 +297,7 @@
   function screenRoundDay(el) {
     const { date } = view, used = shiftsOf(date), { shift } = view;
     const all = roundStops(), stops = all.filter((s) => s.marks.length), others = all.filter((s) => !s.marks.length);
+    const later = all.filter((s) => s.later).length, next = otherShift(shift);      // still to write in the other shift
     const loads = S.loads.filter((l) => l.date === date && l.shift === shift);
     const loaded = sum(loads, (l) => l.qty);
     const given = sum(allEntries().filter((e) => e.date === date && e.shift === shift), (e) => e.qty);
@@ -303,7 +306,8 @@
     const shown = stops.filter((s) => (!view.left || s.open) && (!q || (s.c.name + ' ' + s.c.area).toLowerCase().includes(q)));
     el.innerHTML = `<button class="btn line" data-calendar>${icon('month')}&nbsp;${t('wholeMonth')}</button>${dayStepper()}${used.length > 1 ? seg('shift', C.SHIFTS, shift) : ''}
       ${open.length ? `<button class="btn" data-rest>${icon('check')}&nbsp;${t(open.length === stops.filter((s) => s.due && s.marks.some((m) => m.plan)).length ? 'allGot' : 'markRest')} (${open.length})</button>`
-        : stops.some((s) => s.marks.some((m) => m.entry)) ? `<p class="note ok">${t('roundDone')}</p>` : ''}
+        : later && used.length > 1 ? `${stops.some((s) => s.marks.some((m) => m.done)) ? `<p class="note ok">${t(shift + 'Done')}</p>` : ''}<button class="btn" data-shift="${next}">${t(next + 'Homes')} (${later} ${t('leftHomes')})</button>`
+        : !later && stops.some((s) => s.marks.some((m) => m.done)) ? `<p class="note ok">${t('roundDone')}</p>` : ''}
       <div class="canline"><button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button>${loaded ? `<span>${t('inCan')} <b>${inCan(loaded, given)}</b></span>` : ''}</div>
       ${loaded && given > loaded ? `<p class="note danger">${t('overCan')}</p>` : ''}
       ${stops.length > 8 ? `<div class="tools"><input type="search" placeholder="${t('search')}" aria-label="${t('search')}" value="${esc(view.q)}">
@@ -319,12 +323,12 @@
           if (m.done) return `<button class="mark off" data-edit ${id} data-s="${otherShift(shift)}">✓ ${t(otherShift(shift))}</button>`;
           return `<button class="mark" data-give ${id}>${lit(m.plan.qty)}${kind}</button>`;
         }).join('')}</span></li>`).join('')}</ol>
-      ${shown.length ? '' : `<p class="empty">${t(!stops.length ? 'noHouseShift' : q ? 'noMatch' : 'roundDone')}</p>`}
+      ${shown.length ? '' : `<p class="empty">${t(!stops.length ? 'noHouseShift' : q ? 'noMatch' : later ? shift + 'Done' : 'roundDone')}</p>`}
       ${others.length ? `<button class="btn line" data-other aria-expanded="${view.other}">${t(shift === 'am' ? 'pmHomes' : 'amHomes')} (${others.length})&nbsp;${icon(view.other ? 'up' : 'down')}</button>` : ''}
       ${others.length && view.other ? `<p class="note">${t(shift === 'am' ? 'giveNowAm' : 'giveNowPm')}</p><ol class="page">${others.map((s) => `<li class="${s.due ? '' : 'faded'}"><span class="no">${S.customers.indexOf(s.c) + 1}</span>
         <button class="who" data-open="${s.c.id}"><b>${esc(s.c.name)}</b><small>${esc(s.c.area)}</small></button>
-        <span class="marks">${!s.due ? `<button class="mark off" data-open="${s.c.id}">${t(C.isAway(s.c, date) ? 'away' : 'notToday')}</button>` : s.c.plan.map((p) => (C.writtenIn(S, s.c, date, p)
-          ? `<button class="mark off" data-edit data-c="${s.c.id}" data-m="${p.milk}" data-s="${p.shift}">✓ ${t(p.shift)}</button>`
+        <span class="marks">${!s.due ? `<button class="mark off" data-open="${s.c.id}">${t(C.isAway(s.c, date) ? 'away' : 'notToday')}</button>` : s.usual.map((p) => (C.writtenIn(S, s.c, date, p)
+          ? `<button class="mark off" data-open="${s.c.id}" data-s="${p.shift}">✓ ${t(p.shift)}</button>`
           : `<button class="mark" data-give data-c="${s.c.id}" data-m="${p.milk}">${lit(p.qty)}${p.milk === 'mix' ? '' : `<small>${t(p.milk)}</small>`}</button>`)).join('')}</span></li>`).join('')}</ol>` : ''}`;
     wireSteppers(el);
     on(el, '[data-shift]', (b) => { view.shift = b.dataset.shift; render(); });
@@ -343,7 +347,9 @@
     on(el, '[data-rest]', () => change(`${open.length} ${t('marked')}`,
       () => open.forEach((s) => s.marks.forEach((m) => { if (m.plan && !m.done) give(s.c, m.plan); }))));
     on(el, '[data-edit]', (b) => editDelivery(house(b.dataset.c), date, b.dataset.s || shift, b.dataset.m));
-    on(el, '[data-open]', (b) => { const s = all.find((x) => x.c.id === b.dataset.open); editDelivery(s.c, date, shift, s.marks[0]?.milk || s.c.plan[0]?.milk || 'mix'); });
+    on(el, '[data-open]', (b) => { const s = all.find((x) => x.c.id === b.dataset.open), at = b.dataset.s;
+      const e = at && entriesOf(s.c.id).find((x) => x.date === date && x.shift === at);
+      editDelivery(s.c, date, at || shift, e?.milk || s.marks[0]?.milk || s.c.plan[0]?.milk || 'mix'); });
     on(el, '[data-load]', () => editLoads());
   }
 
@@ -646,7 +652,9 @@
           const g = (n) => $(`[name=${n}]`, row);
           const qty = positive(g('qty')), rate = qty && positive(g('rate'));
           if (!rate) return;
-          plan.set(g('shift').value + g('milk').value, { milk: g('milk').value, shift: g('shift').value, qty, rate });
+          const milk = g('milk').value, shift = g('shift').value, before = c && house(c.id)?.plan.find((p) => p.milk === milk && p.shift === shift);
+          const since = before ? before.since : c ? today() : '';     // milk added to an old house starts today
+          plan.set(shift + milk, { milk, shift, qty, rate, ...(since ? { since } : {}) });
         }
         const awayFrom = f(form, 'awayFrom').value, awayTo = f(form, 'awayTo').value;
         if (awayFrom && awayTo && awayTo < awayFrom) { toast(t('badDates')); return; }
