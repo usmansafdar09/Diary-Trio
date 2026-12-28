@@ -175,3 +175,15 @@ test('rider calendar counts homes still to write', () => {
   S.entries['b|2026-12-02|pm|cow'] = { qty: 1, rate: 200 };
   assert.deepEqual(C.roundDay(S, '2026-12-02'), { homes: 2, left: 0 });
 });
+
+test('a home sees the rider\'s marks where it wrote nothing, and keeps its own', () => {
+  const mine = { '2026-12-01': { qty: 1, rate: 200 }, '2026-11-30': { qty: 1, rate: 200 } };
+  const bill = { month: '2026-12', days: { 1: 2, 2: 2, 3: 0 }, amount: 880 };
+  const days = C.homeDays(mine, bill);
+  assert.deepEqual(days['2026-12-01'], { qty: 1, rate: 200 });
+  assert.deepEqual(days['2026-12-02'], { qty: 2, rate: 220, rider: true });
+  assert.equal(days['2026-12-03'].qty, 0);                          // the rider's "no milk" is not a blank
+  assert.deepEqual(C.compareBill(days, bill), [{ date: '2026-12-01', mine: 1, rider: 2 }]);
+  assert.equal(Object.keys(mine).length, 2);                        // nothing is written into the home's register
+  assert.equal(C.homeDays(mine, undefined), mine);
+});

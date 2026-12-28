@@ -13,7 +13,7 @@
     // Set light or dark before the first paint, so the page never flashes the wrong one.
     try {
       const d = document.documentElement.dataset;
-      d.look = localStorage.getItem('dairytrio.look') || (matchMedia('(prefers-color-scheme:dark)').matches ? 'dark' : 'light');
+      d.look = localStorage.getItem('dairytrio.look') === 'dark' ? 'dark' : 'light';
       if (sessionStorage.getItem('dairytrio.opened')) d.opened = '1';   // full animation once per visit, not on every reload
     } catch { /* app.js sets the look */ }
   </script>

@@ -184,6 +184,15 @@
     });
   }
 
+  // A home's days: its own marks, and the rider's for days the home left alone. Worked out each time and
+  // never saved as the home's own, so it stays clear who wrote what. The bill gives one average rate.
+  function homeDays(mine, bill) {
+    if (!bill) return mine;
+    const out = { ...mine }, litres = total(Object.values(bill.days), (q) => q);
+    for (const [d, qty] of Object.entries(bill.days)) out[`${bill.month}-${pad(d)}`] ||= { qty, rate: litres ? bill.amount / litres : 0, rider: true };
+    return out;
+  }
+
   /* ---------- price per litre ---------- */
   // 0 means "not enough written yet", so the screens show nothing rather than a wrong figure.
   const perUnit = (worth, qty) => (qty ? round2(worth / qty) : 0);
@@ -355,7 +364,7 @@
 
   const api = { dateKey, monthOf, parseKey, daysInMonth, monthDates, addMonths, addDays, round2,
     isAway, isDue, unmarkedDays, roundDay, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
-    encodeBill, decodeBill, cleanBill, houseBook, riderPrices, farmPrices, compareBill, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
+    encodeBill, decodeBill, cleanBill, houseBook, riderPrices, farmPrices, compareBill, homeDays, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;
 })(this);

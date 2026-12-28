@@ -135,7 +135,7 @@ Menu, **Show milk in**. Many customers buy "a kilo" and mean a litre, so the cho
 ## Calendars
 
 - **Home:** two pages, Month and Bill. Tapping an empty day writes the usual milk; tapping a written day opens it to change the amount or write "No milk".
-- **Rider:** Round opens on the same calendar. ✓ means every home is written, a number is how many homes are left. Tapping a day lists every active home, and one button gives the usual milk to all homes still unwritten in that shift. Homes that are away or not due are left out. Morning and Evening appear only if the rider uses both.
+- **Rider:** Round opens on the same calendar. ✓ means every home is written, a number is how many homes are left. Tapping a day lists every active home, and **See the whole month** goes back to the calendar, and one button gives the usual milk to all homes still unwritten in that shift. Homes that are away or not due are left out. Morning and Evening appear only if the rider uses both.
 - **Menu on the home page** does not offer to add a farm or a round. *Why:* people buying milk at home do not need them.
 
 ## Not at home
@@ -157,6 +157,9 @@ The seller sets any price. A rider who buys sees the average buying rate, sellin
 
 Setup is in `docs/SUPABASE-SETUP.md`. `js/config.js` holds the two settings, `js/cloud.js` does the talking, the numbered files in `supabase/migrations/` hold the tables and access rules (not on GitHub). *Why numbered:* each change runs once, in order, with `npx supabase db push`.
 
+- **How a home connects:** signing up or logging in also signs in online, with the PIN just typed. The rider sends a WhatsApp link (offered after adding a house, in Khata, and under the monthly bill of a home that has not joined). The home taps it, signs up, and is connected. The rider's marks then fill the home's calendar in green; the home's own marks are blue, and a red box is a day that differs. They are worked out by `homeDays()` in `js/core.js` and never saved as the home's own.
+- **What goes online, and when:** the number and scrambled PIN at sign-up or login. A house's name and record only after its link is sent. **Stop sharing** also keeps the link out of later bills.
+- **Why a link and not matching by number:** numbers are not verified, so anyone could sign up with a neighbour's. The first person to open a link takes it; the rider sees "Home has joined" and can stop it.
 - **Why the rider's phone stays in charge:** he is the person at the door. Online holds a copy of each shared house that only he can write. A home can read it and send requests; nothing changes until he accepts.
 - **Why a whole copy and not single entries:** edits, undo and days without signal all come out right by sending the latest copy again.
 - **Why no Supabase library:** a few plain web requests keep the app small and able to open offline.
@@ -178,7 +181,7 @@ A home with online sharing can ask to be told when the rider writes today's milk
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v21 → v22).
+- After editing files, raise `CACHE` in `sw.js` (v23 → v24).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.

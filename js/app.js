@@ -287,7 +287,7 @@
     const open = stops.filter((s) => s.open);
     const q = view.q.trim().toLowerCase();
     const shown = stops.filter((s) => (!view.left || s.open) && (!q || (s.c.name + ' ' + s.c.area).toLowerCase().includes(q)));
-    el.innerHTML = `${dayStepper()}${used.length > 1 ? seg('shift', C.SHIFTS, shift) : ''}
+    el.innerHTML = `<button class="btn line" data-calendar>${icon('month')}&nbsp;${t('wholeMonth')}</button>${dayStepper()}${used.length > 1 ? seg('shift', C.SHIFTS, shift) : ''}
       ${open.length ? `<button class="btn" data-rest>${icon('check')}&nbsp;${t(open.length === stops.filter((s) => s.due && s.marks.some((m) => m.plan)).length ? 'allGot' : 'markRest')} (${open.length})</button>`
         : stops.some((s) => s.marks.some((m) => m.entry)) ? `<p class="note ok">${t('roundDone')}</p>` : ''}
       <div class="canline"><button class="textbtn" data-load>${icon('plus')}${t('addLoad')}</button>${loaded ? `<span>${t('inCan')} <b>${lit(loaded - given)}</b></span>` : ''}</div>
@@ -307,6 +307,7 @@
       ${shown.length ? '' : `<p class="empty">${t(!stops.length ? 'noHouses' : q ? 'noMatch' : 'roundDone')}</p>`}`;
     wireSteppers(el);
     on(el, '[data-shift]', (b) => { view.shift = b.dataset.shift; render(); });
+    on(el, '[data-calendar]', goUp);
     on(el, '[data-left]', () => { view.left = !view.left; render(); });
     on(el, '[type=search]', (i) => {
       view.q = i.value; render();
@@ -455,6 +456,9 @@
     const link = `${location.href.split('#')[0]}#b=${C.encodeBill({ from: S.name, to: c.name, month, days, amount: st.amount, previous: st.previous, paid: st.paid, due: st.due })}`;
     const message = [c.name, niceMonth(month), `${t('daysMilk')}: ${st.days}`, `${t('litres')}: ${num(st.litres)}`, `${t('thisMonth')}: ${moneyText(st.amount)}`,
       `${t('previous')}: ${moneyText(st.previous)}`, `${t('paid')}: ${moneyText(st.paid)}`, `*${t('due')}: ${moneyText(st.due)}*`, ...(BILL_LINK ? ['', t('checkLink'), link] : [])].join('\n');
+    // A home that has not joined yet gets its joining link under the bill, so the rider has nothing extra to send.
+    let invite = '';
+    if (online() && linkState(c.id) !== 'off') linkFor(c).then((h) => { if (!h.home) invite = `\n\n${t('billLink')}\n${joinUrl(h)}`; }).catch(() => {});
     openSheet(esc(c.name), niceMonth(month), `${lines(billRows(st, month))}
       <button class="btn wa" data-bill>${t('sendBill')}</button>
       ${CL.ready && person ? `<button class="btn line" data-share="${c.id}">${t('shareHome')}</button>` : ''}
@@ -464,7 +468,6 @@
       markJoined(); syncSoon();                                // what is known now, then ask again
       // One send: the picture, with the written bill as its caption. It is drawn as the sheet opens,
       // because phones only allow sharing straight from a tap, with no waiting in between.
-      const chat = `https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(message)}`;
       const plain = billRows(st, month).slice(1, -1).map(([l, v]) => [l, String(v).replace(/<[^>]+>/g, '')]);
       // Canvas does not wait for web fonts by itself.
       const picture = Promise.all(['700 40px "Anek Latin"', '500 40px "Noto Nastaliq Urdu"'].map((x) => document.fonts.load(x, 'aا'))).catch(() => {})
@@ -472,7 +475,9 @@
       let file;
       picture.then((blob) => { file = new File([blob], `milk-bill-${month}.png`, { type: 'image/png' }); });
       on(el, '[data-bill]', () => {
-        if (file && navigator.canShare?.({ files: [file] })) return void navigator.share({ files: [file], text: message }).catch(() => {});
+        const words = message + invite, chat = `https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(words)}`;
+        if (invite) linkSent(c.id);
+        if (file && navigator.canShare?.({ files: [file] })) return void navigator.share({ files: [file], text: words }).catch(() => {});
         if (file) download(file.name, file);             // cannot share files: save it, then open the chat
         window.open(chat, '_blank', 'noopener');
       });
@@ -609,6 +614,7 @@
           plan: [...plan.values()], freq: f(form, 'freq').value, startDate: f(form, 'startDate').value, active: !f(form, 'stopped')?.checked, awayFrom, awayTo };
         sheet.close();
         change(t('saved'), () => { if (c) Object.assign(house(c.id), rec); else S.customers.push(rec); });
+        if (!c && online() && navigator.onLine) shareHouse(rec, true);
       };
     });
   }
@@ -687,9 +693,9 @@
   const markMine = (k, v) => change(`${niceDate(k)}: ${v ? (v.qty ? num(v.qty) + ' ' + t('L') : t('noMilk')) : t('deleted')}`,
     () => { if (v) S.me.entries[k] = v; else delete S.me.entries[k]; });
   function editMine(k) {
-    const cur = S.me.entries[k];
-    openSheet(niceDate(k), esc(S.me.supplier), `<div class="two"><button class="btn line danger" data-none>${t('noMilk')}</button>${cur ? `<button class="btn line" data-erase>${t('erase')}</button>` : ''}</div>
-      ${qtyForm(cur?.qty > 0 ? cur.qty : S.me.qty, cur?.rate || S.me.rate)}`, (el) => {
+    const cur = S.me.entries[k], rider = S.me.bills[C.monthOf(k)]?.days[Number(k.slice(8))];
+    openSheet(niceDate(k), esc(S.me.supplier), `${rider !== undefined ? `<p class="note ok">${t('riderWrote')}: ${rider ? lit(rider) : t('noMilk')}</p>` : ''}<div class="two"><button class="btn line danger" data-none>${t('noMilk')}</button>${cur ? `<button class="btn line" data-erase>${t('erase')}</button>` : ''}</div>
+      ${qtyForm(cur?.qty || rider || S.me.qty, cur?.rate || S.me.rate)}`, (el) => {
       const set = (v) => { sheet.close(); markMine(k, v); };
       wireQty(el, set);
       on(el, '[data-none]', () => set({ qty: 0, rate: cur?.rate || S.me.rate }));
@@ -711,43 +717,78 @@
   }
   const settingsLine = () => `<button class="textbtn" data-mine><span>${t('mySettings')}: ${lit(S.me.qty)}, ${money(S.me.rate)}, ${t(S.me.freq)}</span></button>`;
 
-  const myStatement = () => C.statement(Object.entries(S.me.entries).map(([date, e]) => ({ date, ...e })), S.me.payments, view.month);
+  // The home's days in the open month: its own marks, and the rider's where it wrote nothing.
+  const myDays = () => C.homeDays(S.me.entries, S.me.bills[view.month]);
+  // Today's milk is not a difference while the rider has yet to write it.
+  const myDiffs = () => (S.me.bills[view.month] ? C.compareBill(myDays(), S.me.bills[view.month]).filter((d) => d.rider !== null || d.date !== today()) : []);
+  const myStatement = () => C.statement(Object.entries(myDays()).map(([date, e]) => ({ date, ...e })), S.me.payments, view.month);
   function screenMyMonth(el) {
-    const st = myStatement(), now = today(), gaps = new Set(C.unmarkedDays(S.me, S.me.entries, view.month, now));
+    const st = myStatement(), now = today(), days = myDays(), gaps = new Set(C.unmarkedDays(S.me, days, view.month, now));
+    const bill = S.me.bills[view.month], diffs = myDiffs(), wrong = new Set(diffs.map((d) => d.date));
     const rider = joined.length ? S.me.bills[C.monthOf(now)]?.days[Number(now.slice(8))] : undefined;
-    el.innerHTML = `${monthStepper()}<p class="note">${t('tapDay')}</p>${calendar((k) => {
-      const e = S.me.entries[k];
-      return e ? (e.qty ? ['yes', num(e.qty)] : ['no', '✕']) : gaps.has(k) && k < now ? ['gapday', '?'] : ['', ''];
+    el.innerHTML = `${monthStepper()}<p class="note">${bill ? `${t('riderFills')} <span class="byrider">${t('greenRider')}</span> <span class="byme">${t('blueMe')}</span>` : t('tapDay')}</p>${calendar((k) => {
+      const e = days[k];
+      return e ? [`${e.qty ? 'yes' : 'no'} ${e.rider ? 'byrider' : ''} ${wrong.has(k) ? 'differ' : ''}`, e.qty ? num(e.qty) : '✕'] : gaps.has(k) && k < now ? ['gapday', '?'] : ['', ''];
     })}
+      ${diffs.length ? `<button class="btn line danger" data-diffs>${t('differ')}: ${diffs.length}. ${t('check')}</button>` : ''}
       ${rider !== undefined ? `<p class="note ok">${t('riderToday')}: ${rider ? lit(rider) : t('noMilk')}</p>` : ''}
       ${lines([[t('daysMilk'), `<bdi dir="ltr">${st.days} / ${C.daysInMonth(view.month)}</bdi>`], [t('litres'), num(st.litres)], [t('thisMonth'), money(st.amount), 'strong']])}
       <button class="btn line" data-nothome>${t('notHome')}</button>${settingsLine()}`;
     wireSteppers(el);
-    // An empty day takes the usual milk in one tap. A written day opens, to change it.
+    on(el, '[data-diffs]', () => { view.tab = 'bill'; render(); });
+    // An empty day takes the usual milk in one tap. A day written by either side opens, to change it.
     on(el, '[data-day]', (b) => {
       const k = b.dataset.day;
-      if (S.me.entries[k]) editMine(k); else markMine(k, { qty: S.me.qty, rate: S.me.rate });
+      if (days[k]) editMine(k); else markMine(k, { qty: S.me.qty, rate: S.me.rate });
     });
     on(el, '[data-nothome]', tellAway);
     on(el, '[data-mine]', mySettings);
   }
   function screenMyBill(el) {
     const st = myStatement(), bill = S.me.bills[view.month];
-    const diffs = bill ? C.compareBill(S.me.entries, bill) : [];
+    const diffs = myDiffs();
     const show = (v) => (v === null ? '–' : v === 0 ? t('noMilk') : lit(v));
     const ask = [t('askText'), niceMonth(view.month), ...diffs.map((d) => `${Number(d.date.slice(8))}: ${t('rider')} ${d.rider ?? '-'}, ${t('me')} ${d.mine ?? '-'}`)].join('\n');
     el.innerHTML = `${monthStepper()}
       <h3>${t('riderBill')}</h3>${!bill ? `<p class="note">${t(CL.ready ? 'joinHint' : 'noBill')}</p>` : `
         ${lines([[t('litres'), num(sum(Object.values(bill.days), (x) => x))], [t('previous'), money(bill.previous)], [t('paid'), money(bill.paid)], [t('due'), money(bill.due), 'strong']])}
-        ${diffs.length ? `<p class="note danger">${diffs.length} ${t('differ')}</p>
+        ${diffs.length ? `<p class="note danger">${t('differ')}: ${diffs.length}</p>
         <table class="diff"><thead><tr><th>${t('date')}</th><th>${t('rider')}</th><th>${t('me')}</th><th></th></tr></thead><tbody>${diffs.map((d) => `<tr><th>${niceDate(d.date)}</th><td>${show(d.rider)}</td><td>${show(d.mine)}</td>
           <td><button class="textbtn" data-use="${d.date}">${t('useRider')}</button></td></tr>`).join('')}</tbody></table>
         <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(ask)}">${t('askRider')}</a>${joined.length && online() ? `<button class="btn line" data-differs>${t('tellDiffers')}</button>` : ''}` : `<p class="note ok">${t('agree')}</p>`}`}
-      <h3>${t('myRecord')}</h3>${lines(billRows(st, view.month))}${payRecords(S.me.payments)}${payForm(0)}`;
+      <h3>${t('myRecord')}</h3>${lines(bill ? billRows(st, view.month).slice(0, 5) : billRows(st, view.month))}${payRecords(S.me.payments)}${payForm(0)}`;
     wireSteppers(el);
     on(el, '[data-use]', (b) => markMine(b.dataset.use, { qty: bill.days[Number(b.dataset.use.slice(8))] || 0, rate: S.me.entries[b.dataset.use]?.rate || S.me.rate }));
     wirePay(el, () => S.me.payments, {});
     on(el, '[data-differs]', () => sendAsk('differs', diffs[0].date, diffs[diffs.length - 1].date, ask));
+  }
+
+  // A joining link from the rider. Signing up or logging in after it is enough; there is no code to type.
+  let pendingJoin = null, joinAgain = false;
+  function receiveJoin() {
+    const code = location.hash.slice(3);
+    setHash('');
+    if (!CL.ready || !/^[a-z0-9]{6,12}$/i.test(code)) { toast(t('badCode')); return; }
+    if (demo) logout();
+    pendingJoin = code; joinAgain = false;
+    if (!person) { openDoor('me'); return; }
+    openSheet(t('joinAsk'), '', `<p>${t('joinWhat')}</p><button class="btn" data-join>${t('joinYes')}</button>`, (el) => on(el, '[data-join]', () => {
+      sheet.close();
+      if (online()) joinPending(); else sharingSheet(null, async () => { sheet.close(); await joinPending(); });
+    }));
+  }
+  async function joinPending() {
+    const code = pendingJoin, id = person.id;
+    let ok;
+    try { ok = await CL.join(id, code); } catch { if (!joinAgain) toast(t('noSignal')); joinAgain = true; return; }   // kept, and tried again later
+    joinAgain = false;
+    if (pendingJoin === code) pendingJoin = null;
+    if (person?.id !== id) return;
+    if (!ok) { toast(t('badCode')); return; }
+    if (!person.roles.includes('me')) person = A.addRoles(id, ['me']);
+    if (S.role !== 'me') switchTo('me');
+    await cloudSync();
+    if (person?.id === id) { render(); toast(t('joinedNote')); }
   }
 
   function receiveBill() {
@@ -850,6 +891,43 @@
   // and anything a home sends is a request that the rider accepts or refuses.
   const CL = createCloud(window.DAIRY_CONFIG, store);
   const online = () => CL.ready && !demo && !!person && !!CL.session(person.id);
+  // Signing up or logging in also signs in online, with the PIN just typed, so there is nothing to turn on.
+  // With no signal the PIN is held in memory only, never saved, and tried again while the app stays open.
+  let waiting = null, connecting = false;
+  function goOnline(pin) { if (CL.ready && person) { waiting = { id: person.id, phone: person.phone, pin }; return tryOnline(); } }
+  async function tryOnline() {
+    if (joinAgain && pendingJoin && !waiting && online()) { await joinPending(); return; }
+    if (!waiting || connecting) return;
+    const w = waiting;
+    connecting = true;
+    let bad = null;
+    try { await CL.connect(w.id, w.phone, w.pin); } catch (e) { bad = e; }
+    connecting = false;
+    if (waiting !== w) { tryOnline(); return; }              // someone else logged in meanwhile
+    if (!bad || bad.wrongPin || bad.setup) waiting = null;
+    if (person?.id !== w.id) return;
+    if (bad) { if (pendingJoin) toast(t(bad.wrongPin ? 'onlineWrongPin' : bad.setup ? 'onlineSetup' : 'noSignal')); return; }
+    if (pendingJoin) await joinPending(); else await cloudSync();
+  }
+  // Each home's link: 'ready' is made but not sent, so nothing about that home goes online yet; 'off' was stopped by the rider.
+  const linksKey = () => 'dairytrio.links.' + person.id;
+  const links = () => { try { return JSON.parse(store.getItem(linksKey())) || {}; } catch { return {}; } };
+  const linkState = (cid) => links()[cid];
+  function setLink(cid, state) { const l = links(); if (state) l[cid] = state; else delete l[cid]; store.setItem(linksKey(), JSON.stringify(l)); }
+  function linkSent(cid) { setLink(cid, null); syncSoon(); }
+  const joinUrl = (h) => `${location.origin}${location.pathname}#j=${h.code}`;
+  async function linkFor(c) {
+    const id = person.id;
+    const find = () => houses.find((h) => h.house === c.id);
+    if (!find()) { const mine = await CL.myHouses(id); if (person?.id === id) houses = mine; }   // a house shared earlier keeps its link
+    const known = find();
+    if (known) return known;
+    if (person?.id !== id) throw new Error('changed');
+    setLink(c.id, 'ready');
+    const made = await CL.share(id, c.id);
+    if (!houses.some((h) => h.house === c.id)) houses.push(made);
+    return made;
+  }
   let asks = [], houses = [], joined = [], sentAt = 0, syncFailed = false, syncing = false, again = false, syncTimer;
   const sent = new Map();                                   // what each home already has
   const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(cloudSync, 1500); };
@@ -864,6 +942,7 @@
       const mine = await CL.myHouses(id);
       for (const h of mine) {
         if (!same()) return;
+        if (!h.home && linkState(h.house)) continue;         // link not sent yet
         const book = C.houseBook(S, h.house, C.monthOf(today()));
         const text = JSON.stringify(book);
         if (book && sent.get(h.id) !== text) { await CL.send(id, h.id, book); sent.set(h.id, text); }
@@ -877,7 +956,7 @@
       for (const row of [...books].reverse()) {
         for (const raw of row.book?.months || []) {
           const bill = C.cleanBill(raw);
-          if (bill && JSON.stringify(S.me.bills[bill.month]) !== JSON.stringify(bill)) { S.me.bills[bill.month] = bill; changed = true; }
+          if (bill && JSON.stringify(S.me.bills[bill.month]) !== JSON.stringify(bill)) { S.me.bills[bill.month] = bill; S.me.supplier ||= bill.from; changed = true; }
         }
       }
       if (changed) save();
@@ -891,9 +970,9 @@
       if (again) { again = false; syncSoon(); }
     }
   }
-  addEventListener('online', syncSoon);
+  addEventListener('online', () => { tryOnline(); syncSoon(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(); });
-  setInterval(() => { if (!document.hidden) cloudSync(); }, 60000);
+  setInterval(() => { if (!document.hidden) { tryOnline(); cloudSync(); } }, 60000);
 
   // Notifications for a home. iPhones offer them only to an app added to the Home Screen.
   const PUSH = 'dairytrio.push';
@@ -981,19 +1060,24 @@
     }, parent);
   }
   // Rider: the code that lets one home see its own account.
-  async function shareHouse(c) {
-    const back = () => houseAccount(c);
+  // "offer" is the gentle version shown after adding a house: it never interrupts or complains.
+  async function shareHouse(c, offer) {
+    const back = offer ? null : () => houseAccount(c);
     if (!online()) { sharingSheet(back, () => shareHouse(c)); return; }
     let h;
-    try { h = await CL.share(person.id, c.id); } catch { toast(t('noSignal')); return; }
-    syncSoon();
-    const message = `${c.name}\n${t('codeMsg')} ${h.code}`;
-    openSheet(t('shareHome'), esc(c.name), `<p class="code" dir="ltr">${esc(h.code)}</p><p class="note">${h.home ? t('homeJoined') : t('codeHow')}</p>
-      <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(message)}">${t('sendCode')}</a>
-      <button class="btn line danger" data-stop>${t('stopShare')}</button>`, (el) => on(el, '[data-stop]', async () => {
-      try { await CL.unshare(person.id, h.id); sent.delete(h.id); houses = houses.filter((x) => x.id !== h.id); back(); toast(t('saved')); }
-      catch { toast(t('noSignal')); }
-    }), back);
+    try { h = await linkFor(c); } catch { if (!offer) toast(t('noSignal')); return; }
+    if (offer && (sheet.open || !house(c.id))) return;
+    const message = `${c.name}\n${t('linkMsg')}\n${joinUrl(h)}`;
+    openSheet(t('shareHome'), esc(c.name), `${h.home ? `<p class="note ok">${t('homeJoined')}</p>` : `<p>${t('linkHow')}</p>
+      <a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${C.waNumber(c.phone)}?text=${encodeURIComponent(message)}">${t('sendLink')}</a>`}
+      ${offer ? `<button class="btn line" data-later>${t('later')}</button>` : `${h.home ? '' : `<p class="note">${t('orCode')} <b dir="ltr">${esc(h.code)}</b></p>`}<button class="btn line danger" data-stop>${t('stopShare')}</button>`}`, (el) => {
+      on(el, 'a.wa', () => { linkSent(c.id); if (offer) sheet.close(); });
+      on(el, '[data-later]', () => sheet.close());
+      on(el, '[data-stop]', async () => {
+        try { await CL.unshare(person.id, h.id); sent.delete(h.id); houses = houses.filter((x) => x.id !== h.id); setLink(c.id, 'off'); back(); toast(t('saved')); }
+        catch { toast(t('noSignal')); }
+      });
+    }, back);
   }
   // Rider: what homes have asked. Nothing changes until a button here is pressed.
   function checkAsks() {
@@ -1150,9 +1234,9 @@
       ${role === 'me' ? `<h3>${t('mySettings')}</h3><div class="two">${numField(t('litres'), 'qty', 1)}${numField(t('rate'), 'rate', 220)}</div>` : ''}
       ${d.also ? `<label class="check"><input type="checkbox" name="also"><span>${t(d.alsoText)}<small>${t('alsoHint')}</small></span></label>` : ''}
       ${old ? `<label class="check"><input type="checkbox" name="old" checked><span>${t('keepOld')}</span></label>` : ''}
-      <button class="btn">${t('signup')}</button><p class="note">${t('phoneOnly')}</p><button type="button" class="textbtn" data-privacy>${t('privacy')}</button></form>`;
+      <button class="btn">${t('signup')}</button><p class="note">${t('phoneOnly')}${CL.ready ? ` ${t('onlineNote')}` : ''}</p><button type="button" class="textbtn" data-privacy>${t('privacy')}</button></form>`;
     el.innerHTML = `<div class="cover door">${icon(d.icon)}<div><h2>${t(d.title)}</h2><p>${t(d.hint)}</p></div></div>
-      ${seg('mode', ['login', 'signup'], mode)}${mode === 'login' ? login() : signup()}
+      ${pendingJoin && role === 'me' ? `<p class="note ok">${t('joinFirst')}</p>` : ''}${seg('mode', ['login', 'signup'], mode)}${mode === 'login' ? login() : signup()}
 `;
     on(el, '[data-mode]', (b) => { view.mode = b.dataset.mode; render(); });
     on(el, '[data-forgot]', forgotPin);
@@ -1169,9 +1253,10 @@
       const phone = goodPhone(form); if (!phone) return;
       const p = A.byPhone(phone);
       if (!p) { fail('noAccount', f(form, 'phone')); return; }
-      const old4 = f(form, 'pin').value.length === 4;
+      const pin = f(form, 'pin').value, old4 = pin.length === 4;
       if (!await checkPin(p, f(form, 'pin'))) return;
       enter(p.id, p.roles.includes(role) ? role : p.roles[0]);
+      if (!old4) goOnline(pin);                             // a 4-digit PIN goes online once it is replaced
       if (!p.roles.includes(role)) offerRole(role);        // right person, but no such register yet
       else if (old4) changePin(false);                      // made before PINs had 6 digits
     });
@@ -1197,6 +1282,7 @@
       if (role === 'me') Object.assign(data.me, { qty, rate });
       A.save(p.id, data);
       enter(p.id, role);
+      goOnline(pin);
     });
   }
   // From the menu it asks for the current PIN; right after an old PIN was accepted it does not.
@@ -1207,7 +1293,7 @@
         const pin = newPinOf(form); if (!pin) return;
         if (ask && !await checkPin(A.get(person.id), f(form, 'cur'))) return;
         person = await A.setPin(person.id, pin); sheet.close();
-        if (online()) { try { await CL.setPin(person.id, pin); } catch { toast(t('onlinePinOld')); return; } }
+        if (online()) { try { await CL.setPin(person.id, pin); } catch { toast(t('onlinePinOld')); return; } } else goOnline(pin);
         toast(t('saved'));
       }, 'submit'), ask ? openMenu : null);
   }
@@ -1218,6 +1304,7 @@
       const p = A.byPhone(phone);
       if (!p) { fail('noAccount', f(form, 'phone')); return; }
       await A.setPin(p.id, pin); sheet.close(); toast(t('pinChanged'));
+      if (CL.ready && CL.session(p.id)) CL.setPin(p.id, pin).catch(() => {});
     }, 'submit'));
   }
 
@@ -1231,7 +1318,7 @@
   }
   function logout() {
     if (person && CL.ready) stopPush(person.id).catch(() => {});       // the next person gets no one else's alerts
-    asks = []; houses = []; joined = []; sent.clear(); A.logout(); const lang = S.lang; person = null; S = C.blank(); S.lang = lang; view.door = null; view.tab = null; view.q = ''; render();
+    waiting = null; pendingJoin = null; joinAgain = false; asks = []; houses = []; joined = []; sentAt = 0; sent.clear(); A.logout(); const lang = S.lang; person = null; S = C.blank(); S.lang = lang; view.door = null; view.tab = null; view.q = ''; render();
   }
   function switchTo(role) { S.role = role; view.tab = null; view.day = false; if (person) A.remember(person.id, role); save(); render(); }
   function offerRole(role, parent) {
@@ -1247,9 +1334,9 @@
   function leaveDemo() { demo = false; const s = A.session(); if (s) enter(s.person.id, s.role); else logout(); }
 
   /* ---------- light and dark ---------- */
-  // Follows the phone until the person presses the switch; after that their choice stays.
-  const LOOK = 'dairytrio.look', dark = matchMedia('(prefers-color-scheme:dark)');
-  const look = () => store.getItem(LOOK) || (dark.matches ? 'dark' : 'light');
+  // Light for everyone, whatever the phone uses, until the person presses the switch; then their choice stays.
+  const LOOK = 'dairytrio.look';
+  const look = () => (store.getItem(LOOK) === 'dark' ? 'dark' : 'light');
   function showLook() {
     const now = look(), other = now === 'dark' ? 'light' : 'dark', b = $('#look');
     document.documentElement.dataset.look = now;
@@ -1259,7 +1346,6 @@
   }
   // No full redraw here: that would wipe a half-filled form.
   $('#look').onclick = () => { store.setItem(LOOK, look() === 'dark' ? 'light' : 'dark'); showLook(); };
-  dark.addEventListener('change', showLook);
 
   /* ---------- back ---------- */
   // Every screen has a depth: 0 is the start, and each level down adds one browser history step.
@@ -1283,7 +1369,7 @@
   }
   addEventListener('popstate', () => {
     if (settling) { settling = false; syncHistory(); return; }
-    if (location.hash.startsWith('#b=')) return;         // a bill link was opened, not Back
+    if (/^#[bj]=/.test(location.hash)) return;           // a link was opened, not Back
     if ((history.state?.n || 0) >= depth()) { syncHistory(); return; }
     if (sheet.open) { sheet.close(); syncHistory(); return; }
     setHash(''); goUp();
@@ -1347,6 +1433,7 @@
   // #farm, #rider and #home open that login page directly, so each can be shared on its own.
   function followHash() {
     if (location.hash.startsWith('#b=')) { receiveBill(); return; }
+    if (location.hash.startsWith('#j=')) { receiveJoin(); return; }
     const role = Object.keys(DOORS).find((r) => '#' + DOORS[r].hash === location.hash);
     if (!role || (view.door === role && !person)) return;
     if (demo || !person) { if (demo) logout(); openDoor(role); } else if (person.roles.includes(role)) { setHash(''); switchTo(role); } else { setHash(''); offerRole(role); }
