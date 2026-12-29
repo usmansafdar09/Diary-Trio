@@ -106,7 +106,7 @@ With farm and round joined, "Send to my round" writes the milk on both sides onc
 PINs are 6 digits. Accounts made earlier with 4 digits still open, and are then asked for a new PIN. It can also be changed in **Menu → Change PIN**.
 
 **What the PIN does not do.** It keeps other people using the phone out of your screens. The data is not encrypted, and "Forgot PIN" only asks for
-the number, because there is no server to send a code. Accounts exist only on the phone where they were made.
+the number, because there is no server to send a code. An account opens on another phone with the same number and PIN.
 
 ## Run it
 
@@ -114,11 +114,19 @@ the number, because there is no server to send a code. Accounts exist only on th
 - **On phones:** the app needs an HTTPS address. Put this folder on GitHub Pages or Netlify, open the link in Chrome on Android, then menu → **Add to Home screen**. After the first open it works without internet.
 - **Choose the final web address before real testing.** Data belongs to the address, so moving to a new one starts with an empty register.
 
-## Two open copies, and the backup reminder
+## Two open copies, and backups
 
 **Two open copies** (a browser tab and the installed app, for example) share one register. Saving used to replace the whole register, so the older copy could wipe the newer one's marks. Now each copy remembers what it last saw. Before writing, it combines its own changes with anything written since (`merge` in `js/core.js`). *Why:* a lost mark means a wrong bill. If both copies change the very same mark, the latest save wins. Undo takes back only your own action. This does not sync two phones.
 
-**Backup reminder:** shown when the last backup is 7 or more days old, or a week after the first record if there is none. "Later" hides it until the next day. *Why:* the register exists only on that phone, and people rarely open the menu to protect it.
+**Automatic backup:** while a person is signed in online, the app saves the whole register there by itself: at the first change of the day, then at most every 15 minutes, and when the app is put away. One copy is kept for each day, the newest 30 in all. It works only while the app is open, because phones do not let a web app run on its own.
+
+- **What a copy holds:** the person's name, number and roles, which homes' links were sent, and every register. Never the PIN.
+- **New phone, or cleared browser:** log in with the same number and PIN, and the newest copy comes back. Signing up again with that number finds it too; if the PIN is different, the app asks for the old one.
+- **Records on both phones:** the app asks before adding the older ones. *Why:* only the person knows if they belong together.
+- **Two phones on one account** keep separate copies, so neither overwrites the other. They are not kept in step with each other.
+- **Menu → Online backups** lists the copies, saves one now, or brings one back with Undo. An empty register is never saved, so it cannot become the newest copy.
+
+**Reminders:** a bar appears if the register is not being saved online, or if the last copy is 3 days old (7 for a file, where online is not used). "Later" hides it until the next day.
 
 ## Small screens
 
@@ -158,14 +166,14 @@ The seller sets any price. A rider who buys sees the average buying rate, sellin
 ## Privacy and deleting
 
 - The privacy policy is inside the app (Menu, and the sign-up screen) in English and Urdu. If the app starts sending data anywhere, change the policy first.
-- **Delete account** asks for the PIN, offers a backup, and removes that account's records from this phone, including the pre-account register it took over. It cannot reach backup files or messages already sent.
+- **Delete account** asks for the PIN, offers a backup, and removes that account's records from this phone, including the pre-account register it took over, and the online account with its backups. It cannot reach other phones, backup files or messages already sent.
 
 ## Online sharing
 
 `js/config.js` holds the two settings and `js/cloud.js` does the talking.
 
 - **How a home connects:** signing up or logging in also signs in online, with the PIN just typed. The rider sends a WhatsApp link (offered after adding a house, in Khata, and under the monthly bill of a home that has not joined). The home taps it, signs up, and is connected. The rider's marks then fill the home's calendar in green; the home's own marks are blue, and a red box is a day that differs. They are worked out by `homeDays()` in `js/core.js` and never saved as the home's own.
-- **What goes online, and when:** the number and scrambled PIN at sign-up or login. A house's name and record only after its link is sent. **Stop sharing** also keeps the link out of later bills.
+- **What goes online, and when:** the number and scrambled PIN at sign-up or login, and the daily backup, which only that login can open. A home can see its record only after its link is sent. **Stop sharing** also keeps the link out of later bills.
 - **Why a link and not matching by number:** the link goes to the home's own WhatsApp. The rider sees "Home has joined" and can stop it.
 - **Why the rider's phone stays in charge:** he is the person at the door. Online holds a copy of each shared house that only he can write. A home can read it and send requests; nothing changes until he accepts.
 - **Why a whole copy and not single entries:** edits, undo and days without signal all come out right by sending the latest copy again.
@@ -181,14 +189,14 @@ A home with online sharing can ask to be told when the rider writes today's milk
 
 ## Tell testers
 
-- Data stays on that phone only. Clearing Chrome data or removing the app can erase it.
-- Tap **Back up** when the weekly reminder appears (or Menu → Save a backup).
+- Remember the number and PIN. They bring the records back on a new phone, so do not use an easy PIN like 123456.
+- Open the app with internet at least once a day, so that day is saved. If a bar says it is not saved online, tap **Turn on**.
 - Use the app in one place: the installed app or a Chrome tab, not both at once.
 - Keep the paper register alongside for the first month.
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v26 → v27).
+- After editing files, raise `CACHE` in `sw.js` (v27 → v28).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.

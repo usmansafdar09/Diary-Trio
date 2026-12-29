@@ -11,11 +11,11 @@ function createCloud(config, store) {
     return s;
   };
 
-  async function http(path, { method = 'GET', body, token, prefer } = {}) {
+  async function http(path, { method = 'GET', body, token, prefer, wait = 15000 } = {}) {
     const headers = { apikey, 'Content-Type': 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
     if (prefer) headers.Prefer = prefer;
-    const res = await fetch(base + path, { method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout?.(15000) });
+    const res = await fetch(base + path, { method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout?.(wait) });
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
@@ -23,10 +23,12 @@ function createCloud(config, store) {
     return data;
   }
 
+  // Signs in to an account that already exists online. Status 400: no such number and PIN.
+  const signin = (phone, pin) => http('/auth/v1/token?grant_type=password', { method: 'POST', body: { phone: '+' + phone, password: pin } });
   // Signs in with the same number and PIN as on the phone; makes the online account the first time.
   async function connect(id, phone, pin) {
     const body = { phone: '+' + phone, password: pin };
-    try { return keep(id, await http('/auth/v1/token?grant_type=password', { method: 'POST', body })); }
+    try { return keep(id, await signin(phone, pin)); }
     catch (e) { if (e.status !== 400) throw e; }
     let made;
     try { made = await http('/auth/v1/signup', { method: 'POST', body }); }
@@ -40,7 +42,9 @@ function createCloud(config, store) {
     let s = session(id);
     if (!s) throw new Error('not connected');
     if (s.expires < Date.now() + 60000) {
-      s = keep(id, await http('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: s.refresh } }));
+      // A sign-in the server no longer accepts is dropped, so the app asks for the PIN instead of failing quietly.
+      try { s = keep(id, await http('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: s.refresh } })); }
+      catch (e) { if (e.status === 400 && session(id)?.refresh === s.refresh) store.removeItem(keyOf(id)); throw e; }
     }
     return http(path, { ...options, token: s.access });
   }
@@ -48,7 +52,7 @@ function createCloud(config, store) {
   const enc = encodeURIComponent;
 
   return {
-    ready: !!(base && apikey), session, connect, keyOf,
+    ready: !!(base && apikey), session, connect, signin, keep, keyOf,
     forget: (id) => store.removeItem(keyOf(id)),
     setPin: (id, pin) => call(id, '/auth/v1/user', { method: 'PUT', body: { password: pin } }),
     // rider
@@ -67,6 +71,10 @@ function createCloud(config, store) {
     pushKey: async () => (await http('/functions/v1/notify')).publicKey,
     savePush: (id, sub, lang, unit) => rest(id, 'rpc/save_push', { method: 'POST', body: { p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth, p_lang: lang, p_unit: unit } }),
     dropPush: (id, endpoint) => rest(id, `push_subs?endpoint=eq.${enc(endpoint)}`, { method: 'DELETE' }),
+    // automatic backup: one copy a day for each phone. Large registers get longer on a weak signal.
+    saveBackup: (id, device, day, data) => rest(id, 'backups?on_conflict=owner,device,day', { method: 'POST', body: { device, day, data }, prefer: 'resolution=merge-duplicates,return=minimal', wait: 60000 }),
+    backups: (id) => rest(id, 'backups?select=device,day,updated_at&order=updated_at.desc'),
+    backup: async (id, row) => (await rest(id, `backups?select=device,day,updated_at,data&order=updated_at.desc&limit=1${row ? `&device=eq.${enc(row.device)}&day=eq.${enc(row.day)}` : ''}`, { wait: 60000 }))[0] || null,
     // both
     deleteMe: async (id) => { await rest(id, 'rpc/delete_me', { method: 'POST', body: {} }); store.removeItem(keyOf(id)); },
   };

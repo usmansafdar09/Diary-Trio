@@ -925,9 +925,16 @@
       on(el, '[data-backup]', backup);
       on(el, 'form', async (form, e) => {
         e.preventDefault();
+        const pin = f(form, 'cur').value;
         if (!await checkPin(A.get(person.id), f(form, 'cur'))) return;
         // Online first: if that fails, nothing is removed, so no copy is left behind unnoticed.
-        if (CL.session(person.id)) { try { await CL.deleteMe(person.id); } catch { toast(t('noSignal')); return; } }
+        // A phone that is not signed in online signs in with this PIN, so the online backup goes too.
+        if (CL.ready) {
+          try {
+            if (!CL.session(person.id)) { try { CL.keep(person.id, await CL.signin(person.phone, pin)); } catch (err) { if (err.status !== 400) throw err; } }
+            if (CL.session(person.id)) await CL.deleteMe(person.id);
+          } catch { toast(t('noSignal')); return; }
+        }
         A.remove(person.id);
         sheet.close(); logout(); toast(t('delDone'));
       }, 'submit');
@@ -954,9 +961,116 @@
     if (waiting !== w) { tryOnline(); return; }              // someone else logged in meanwhile
     if (!bad || bad.wrongPin || bad.setup) waiting = null;
     if (person?.id !== w.id) return;
+    showBanner();
+    if (bad?.wrongPin) { oldPin(w.pin); return; }
     if (bad) { if (pendingJoin) toast(t(bad.wrongPin ? 'onlineWrongPin' : bad.setup ? 'onlineSetup' : 'noSignal')); return; }
+    await backupOnline();                                   // records from an older phone come back first
+    if (person?.id !== w.id) return;
     if (pendingJoin) await joinPending(); else await cloudSync();
   }
+  // The number is already online with another PIN, usually from an older phone. The old PIN proves it is the same
+  // person; the online PIN then becomes the new one.
+  function oldPin(pin, parent) {
+    if (sheet.open && !parent) return;                       // the bar under the title still says it is not saved online
+    const p = person;
+    openSheet(t('oldPinTitle'), `<bdi>+${esc(p.phone)}</bdi>`, `<p>${t('oldPinWhy')}</p><form>${pinField(t('oldPin'), 'cur')}<button class="btn">${t('bringBack')}</button></form><p class="note">${t('oldPinLost')}</p>`, (el) => on(el, 'form', async (form, e) => {
+      e.preventDefault();
+      const b = $('.btn', form); b.disabled = true;
+      try {
+        CL.keep(p.id, await CL.signin(p.phone, f(form, 'cur').value));
+        if (person?.id !== p.id) return;
+        sheet.close(); toast(t('sharingOn'));
+        try { await CL.setPin(p.id, pin); } catch { toast(t('onlinePinOld')); }
+        await backupOnline(); showBanner(); if (pendingJoin) await joinPending(); else await cloudSync();
+      } catch (err) { if (err.status === 400) fail('wrongPin', f(form, 'cur')); else toast(t('noSignal')); }
+      finally { b.disabled = false; }
+    }, 'submit'), parent);
+  }
+
+  /* ---------- automatic backup ---------- */
+  // While signed in online, the whole register is saved there by itself: soon after the first change of the day,
+  // then at most every 15 minutes, and when the app is put away. One copy is kept for each day.
+  const EVERY = 15 * 60000;
+  const bkKey = (id) => 'dairytrio.backup.' + id;
+  // device: this phone's name for its copies. at, day, hash: the last copy sent. checked: an older phone's copy was
+  // looked for. shown, told: the person has seen, and closed, the notice that this happens.
+  function bk(id, set) {
+    let s = null;
+    try { s = JSON.parse(store.getItem(bkKey(id))); } catch { /* starts again */ }
+    if (!s?.device) s = { device: uid() };
+    if (set) store.setItem(bkKey(id), JSON.stringify(Object.assign(s, set)));
+    return s;
+  }
+  const hashOf = (text) => { let h = 5381; for (let i = 0; i < text.length; i++) h = (h * 33 ^ text.charCodeAt(i)) | 0; return h + '.' + text.length; };
+  let backing = false;
+  async function backupOnline(now) {
+    if (!online() || backing) return false;
+    const id = person.id, same = () => person?.id === id;
+    if (!bk(id).shown) return false;                         // told first, saved after
+    backing = true;
+    try {
+      if (!bk(id).checked) {
+        const row = await CL.backup(id), old = row && row.device !== bk(id).device && C.openBackup(row.data);
+        if (!same()) return false;
+        if (old && C.hasRecords(S)) { if (!sheet.open) askOld(old, row); return false; }
+        bk(id, { checked: true });
+        if (old) { takeBackup(old); save(); if (!sheet.open) render(); toast(t('recordsBack')); }
+      }
+      if (!C.hasRecords(S)) return false;
+      const data = C.packBackup(person, links(), S), hash = hashOf(JSON.stringify(data)), last = bk(id), day = today();
+      if (last.day === day && (last.hash === hash || (!now && Date.now() - last.at < EVERY))) return true;
+      await CL.saveBackup(id, last.device, day, data);
+      bk(id, { at: Date.now(), day, hash });
+      if (same()) showBanner();
+      return true;
+    } catch { return false; } finally { backing = false; }
+  }
+  // Puts a copy in place of the open register, or adds it to what is already written here.
+  function takeBackup(old, add) {
+    const { role, lang, name, farm } = S;
+    S = Object.assign(add ? C.merge(C.blank(), S, old.register) : old.register, { role, lang });
+    S.name ||= name; S.farm.name ||= farm.name;
+    store.setItem(linksKey(), JSON.stringify({ ...old.links, ...links() }));
+    if (old.roles.length) person = A.addRoles(person.id, old.roles);
+  }
+  const savedAt = (row) => new Date(row.updated_at || row.at).toLocaleString(S.lang === 'ur' ? 'ur-PK' : 'en-GB', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  // Both this phone and an older one have records. Only the person knows whether they belong together.
+  function askOld(old, row) {
+    const id = person.id;
+    openSheet(t('foundOld'), `<bdi>${savedAt(row)}</bdi>`, `<p>${t('foundOldWhat')}</p>${lines([[t('houses'), num(old.register.customers.length)]])}
+      <button class="btn" data-add>${t('addThem')}</button><button class="btn line" data-skip>${t('notNow')}</button>`, (el) => {
+      const done = () => { bk(id, { checked: true }); sheet.close(); };
+      on(el, '[data-add]', () => { done(); change(t('recordsBack'), () => takeBackup(old, true)); });
+      on(el, '[data-skip]', () => { done(); syncSoon(); });
+    });
+  }
+  // The copies kept online, newest first.
+  async function onlineCopies() {
+    const id = person.id;
+    let rows;
+    try { rows = await CL.backups(id); } catch { toast(t('noSignal')); return; }
+    if (person?.id !== id) return;
+    const mine = bk(id).device;
+    openSheet(t('onlineCopies'), t('onlineCopiesHint'), `<button class="btn" data-now>${t('saveNow')}</button>
+      ${rows.length ? `<ul class="page plain">${rows.map((r, i) => `<li class="awayrow"><span class="who"><b><bdi>${savedAt(r)}</bdi></b><small>${t(r.device === mine ? 'thisPhone' : 'otherPhone')}</small></span><button class="btn line" data-copy="${i}">${t('useCopy')}</button></li>`).join('')}</ul>` : `<p class="empty">${t('noCopies')}</p>`}`, (el) => {
+      on(el, '[data-now]', async (b) => {
+        b.disabled = true;
+        const ok = await backupOnline(true);
+        if (person?.id !== id || !sheet.open || !b.isConnected) return;
+        if (ok) await onlineCopies(); else b.disabled = false;
+        toast(t(ok ? 'savedOnline' : C.hasRecords(S) ? 'noSignal' : 'noCopies'));
+      });
+      on(el, '[data-copy]', async (b) => {
+        b.disabled = true;
+        let old = null;
+        try { old = C.openBackup((await CL.backup(id, rows[b.dataset.copy]))?.data); } catch { /* reported below */ }
+        if (person?.id !== id) return;
+        if (!old) { b.disabled = false; toast(t('noSignal')); return; }
+        sheet.close(); change(t('restored'), () => { takeBackup(old); view.tab = null; });
+      });
+    }, openMenu);
+  }
+
   // Each home's link: 'ready' is made but not sent, so nothing about that home goes online yet; 'off' was stopped by the rider.
   const linksKey = () => 'dairytrio.links.' + person.id;
   const links = () => { try { return JSON.parse(store.getItem(linksKey())) || {}; } catch { return {}; } };
@@ -978,7 +1092,7 @@
   }
   let asks = [], houses = [], joined = [], sentAt = 0, syncFailed = false, syncing = false, again = false, syncTimer;
   const sent = new Map();                                   // what each home already has
-  const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(cloudSync, 1500); };
+  const syncSoon = () => { clearTimeout(syncTimer); syncTimer = setTimeout(() => { cloudSync(); backupOnline(); }, 1500); };
   async function cloudSync() {
     if (!online()) return;
     if (syncing) { again = true; return; }
@@ -1025,8 +1139,8 @@
     }
   }
   addEventListener('online', () => { tryOnline(); syncSoon(); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncSoon(); });
-  setInterval(() => { if (!document.hidden) { tryOnline(); cloudSync(); } }, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) backupOnline(true); else syncSoon(); });
+  setInterval(() => { if (!document.hidden) { tryOnline(); cloudSync(); backupOnline(); } }, 60000);
 
   // Notifications for a home. iPhones offer them only to an app added to the Home Screen.
   const PUSH = 'dairytrio.push';
@@ -1073,16 +1187,17 @@
         on(el, '[data-privacy]', () => openPolicy(() => sharingSheet(parent)));
         on(el, 'form', async (form, e) => {
           e.preventDefault();
-          const b = $('.btn', form), p = A.get(person.id);
+          const b = $('.btn', form), p = A.get(person.id), typed = f(form, 'cur').value;
           b.disabled = true; b.textContent = t('connecting');   // checking the PIN and signing in take a moment
           try {
             if (!await checkPin(p, f(form, 'cur'))) return;
-            await CL.connect(p.id, p.phone, f(form, 'cur').value);
+            await CL.connect(p.id, p.phone, typed);
+            bk(p.id, { shown: true, told: true });            // this sheet has just said what goes online
             if (then) { render(); await then(); return; }
             // A home waits for its rider's copy. A rider's upload can carry on behind the screen.
             if (roles().includes('me')) await cloudSync(); else syncSoon();
             render(); sharingSheet(parent); toast(t('sharingOn'));
-          } catch (err) { toast(t(err.wrongPin ? 'onlineWrongPin' : err.setup ? 'onlineSetup' : 'noSignal')); }
+          } catch (err) { if (err.wrongPin) { oldPin(typed, () => sharingSheet(parent)); return; } toast(t(err.wrongPin ? 'onlineWrongPin' : err.setup ? 'onlineSetup' : 'noSignal')); }
           finally { b.disabled = false; b.textContent = t('turnOn'); }
         }, 'submit');
       }, parent);
@@ -1178,7 +1293,7 @@
         <button class="btn line" data-rate>${t('bulkRate')}</button>` : ''}
       ${adds.map((r) => `<button class="btn line" data-addrole="${r}">${t(DOORS[r].add)}</button>`).join('')}
       <h3>${t('showIn')}</h3>${seg('unit', ['unitL', 'unitKg'], unit === 'kg' ? 'unitKg' : 'unitL')}
-      <h3>${t('backup')}</h3><p class="note">${t('backupHint')}</p><div class="two"><button class="btn line" data-backup>${t('backup')}</button>
+      <h3>${t('backup')}</h3><p class="note ${online() && bk(person.id).at ? 'ok' : ''}">${!online() ? t('backupHint') : bk(person.id).at ? `${t('savedOnline')}: <bdi>${savedAt(bk(person.id))}</bdi>` : t('willSave')}</p>${online() ? `<button class="btn line" data-copies>${t('onlineCopies')}</button>` : ''}<div class="two"><button class="btn line" data-backup>${t('backup')}</button>
       <label class="btn line">${t('restore')}<input type="file" accept=".json,application/json" hidden></label></div>
       ${CL.ready && person ? `<button class="btn line" data-sharing>${t('sharing')}</button>` : ''}
       <button class="textbtn" data-privacy>${t('privacy')}</button>
@@ -1189,6 +1304,7 @@
       on(el, '[data-privacy]', () => openPolicy(openMenu));
       on(el, '[data-delete]', deleteAccount);
       on(el, '[data-sharing]', () => sharingSheet(openMenu));
+      on(el, '[data-copies]', onlineCopies);
       on(el, '[data-rate]', () => bulkRate('buffalo', openMenu));
       on(el, '[data-addrole]', (b) => offerRole(b.dataset.addrole, openMenu));
       on(el, '[data-pin]', () => changePin());
@@ -1216,7 +1332,23 @@
       $('button', el).onclick = leaveDemo;
       return;
     }
-    const due = person && ROLES[S.role] && !window.PREVIEW && store.getItem(laterKey()) !== today() && C.backupDue(S, today());
+    const open = person && ROLES[S.role] && !window.PREVIEW, mine = open && bk(person.id);
+    if (open && online() && !mine.told) {
+      el.innerHTML = `<span>${t('autoNews')}</span><span class="acts"><button data-privacy>${t('privacy')}</button><button data-ok>${t('done')}</button></span>`;
+      $('[data-privacy]', el).onclick = () => openPolicy();
+      $('[data-ok]', el).onclick = () => { bk(person.id, { shown: true, told: true }); showBanner(); syncSoon(); };
+      if (!mine.shown && !$('#splash')) { bk(person.id, { shown: true }); syncSoon(); }
+      return;
+    }
+    const ask = open && store.getItem(laterKey()) !== today();
+    const off = ask && CL.ready && !online() && !waiting && C.hasRecords(S);
+    const due = ask && !off && C.backupDue(S, today(), online() ? mine.day : '');
+    if (off) {
+      el.innerHTML = `<span>${t('notOnline')}</span><span class="acts"><button data-now>${t('turnOn')}</button><button data-later>${t('later')}</button></span>`;
+      $('[data-now]', el).onclick = () => sharingSheet();
+      $('[data-later]', el).onclick = () => { store.setItem(laterKey(), today()); showBanner(); };
+      return;
+    }
     el.innerHTML = due ? `<span>${due.never ? t('backupNever') : t('backupOld').replace('{n}', `<bdi>${due.days}</bdi>`)}</span>
       <span class="acts"><button data-now>${t('backupNow')}</button><button data-later>${t('later')}</button></span>` : '';
     if (!due) return;
@@ -1288,7 +1420,7 @@
       ${role === 'me' ? `<h3>${t('mySettings')}</h3><div class="two">${numField(t('litres'), 'qty', 1)}${numField(t('rate'), 'rate', 220)}</div>` : ''}
       ${d.also ? `<label class="check"><input type="checkbox" name="also"><span>${t(d.alsoText)}<small>${t('alsoHint')}</small></span></label>` : ''}
       ${old ? `<label class="check"><input type="checkbox" name="old" checked><span>${t('keepOld')}</span></label>` : ''}
-      <button class="btn">${t('signup')}</button><p class="note">${t('phoneOnly')}${CL.ready ? ` ${t('onlineNote')}` : ''}</p><button type="button" class="textbtn" data-privacy>${t('privacy')}</button></form>`;
+      <button class="btn">${t('signup')}</button><p class="note">${t(CL.ready ? 'onlineNote' : 'phoneOnly')}</p><button type="button" class="textbtn" data-privacy>${t('privacy')}</button></form>`;
     el.innerHTML = `<div class="cover door">${icon(d.icon)}<div><h2>${t(d.title)}</h2><p>${t(d.hint)}</p></div></div>
       ${pendingJoin && role === 'me' ? `<p class="note ok">${t('joinFirst')}</p>` : ''}${seg('mode', ['login', 'signup'], mode)}${mode === 'login' ? login() : signup()}
 `;
@@ -1306,7 +1438,7 @@
     submit('[data-login]', async (form) => {
       const phone = goodPhone(form); if (!phone) return;
       const p = A.byPhone(phone);
-      if (!p) { fail('noAccount', f(form, 'phone')); return; }
+      if (!p) { await loginHere(form, phone, role); return; }
       const pin = f(form, 'pin').value, old4 = pin.length === 4;
       if (!await checkPin(p, f(form, 'pin'))) return;
       enter(p.id, p.roles.includes(role) ? role : p.roles[0]);
@@ -1327,7 +1459,7 @@
         const r = await A.verify(p, pin);
         if (r !== 'ok') { fail(r === 'locked' ? 'locked' : 'linkPin', f(form, 'pin')); return; }
         p = A.addRoles(p.id, want);
-      } else p = await A.signup({ name, phone, pin, roles: want });
+      } else { p = await A.signup({ name, phone, pin, roles: want }); bk(p.id, { shown: true, told: true }); }   // the sign-up page says it
       // An old register is only taken by an account that has nothing yet, so nothing is overwritten.
       const have = A.load(p.id), data = have || (takeOld && old) || C.blank();
       if (!have && takeOld) A.claimOld(p.id);
@@ -1338,6 +1470,26 @@
       enter(p.id, role);
       goOnline(pin);
     });
+  }
+  // An account made on another phone: the number and PIN open it here, and its last backup comes with it.
+  // Nothing is made on this phone until all of that has arrived.
+  async function loginHere(form, phone, role) {
+    const pin = f(form, 'pin').value, b = $('.btn', form), label = b.textContent;
+    if (!CL.ready) { fail('noAccount', f(form, 'phone')); return; }
+    if (!/^\d{6}$/.test(pin)) { fail('badPin', f(form, 'pin')); return; }
+    b.textContent = t('connecting');
+    let session, row;
+    try { session = await CL.signin(C.waNumber(phone), pin); CL.keep('new', session); row = await CL.backup('new'); }
+    catch (err) { if (err.status === 400 && !session) fail('noAccountOnline', f(form, 'phone')); else toast(t('noSignal')); return; }
+    finally { CL.forget('new'); b.textContent = label; }
+    const old = row && C.openBackup(row.data), roles = old?.roles.length ? old.roles : [role];
+    const p = await A.signup({ name: old?.name || '', phone, pin, roles });
+    CL.keep(p.id, session);
+    A.save(p.id, old?.register || C.blank());
+    if (old) store.setItem('dairytrio.links.' + p.id, JSON.stringify(old.links));
+    bk(p.id, { shown: true, told: true, checked: true });
+    enter(p.id, roles.includes(role) ? role : roles[0]);
+    toast(t(old ? 'recordsBack' : 'noCopies'));
   }
   // From the menu it asks for the current PIN; right after an old PIN was accepted it does not.
   function changePin(ask = true) {
@@ -1371,6 +1523,7 @@
     if (pendingBill) { const b = pendingBill; pendingBill = null; takeBill(b); }
   }
   function logout() {
+    backupOnline(true);
     if (person && CL.ready) stopPush(person.id).catch(() => {});       // the next person gets no one else's alerts
     waiting = null; pendingJoin = null; joinAgain = false; asks = []; houses = []; joined = []; sentAt = 0; sent.clear(); A.logout(); const lang = S.lang; person = null; S = C.blank(); S.lang = lang; view.door = null; view.tab = null; view.q = ''; render();
   }
@@ -1521,7 +1674,7 @@
   // a tap skips it, and a reload never waits.
   clearTimeout(window.slow);
   const splash = $('#splash'), still = matchMedia('(prefers-reduced-motion:reduce)').matches;
-  const reveal = () => { splash.classList.add('gone'); setTimeout(() => splash.remove(), 500); };
+  const reveal = () => { splash.classList.add('gone'); setTimeout(() => { splash.remove(); showBanner(); }, 500); };
   splash.onclick = reveal;
   setTimeout(reveal, document.documentElement.dataset.opened || still ? 0 : Math.max(0, 3800 - performance.now()));
   try { sessionStorage.setItem('dairytrio.opened', '1'); } catch { /* it just plays again next time */ }

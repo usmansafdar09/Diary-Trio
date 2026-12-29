@@ -308,15 +308,29 @@
   }
 
   // A backup is due a week after the last one, or a week after the first record if there is none.
-  function backupDue(S, today) {
-    const dates = [
-      ...Object.keys(S.entries).map((k) => k.split('|')[1]), ...Object.keys(S.farm.days), ...Object.keys(S.me.entries),
-      ...[S.loads, S.payments, S.costs, S.farmPaid, S.farm.paid, S.farm.costs, S.me.payments].flat().map((x) => x.date),
-    ].sort();
+  const writtenDates = (S) => [
+    ...Object.keys(S.entries).map((k) => k.split('|')[1]), ...Object.keys(S.farm.days), ...Object.keys(S.me.entries),
+    ...[S.loads, S.payments, S.costs, S.farmPaid, S.farm.paid, S.farm.costs, S.me.payments].flat().map((x) => x.date),
+  ].sort();
+  // False for a register nobody has written in yet. It is never backed up, so it can never become the newest copy.
+  const hasRecords = (S) => S.customers.length > 0 || writtenDates(S).length > 0;
+  // "online" is the day of the last copy kept online, if any.
+  function backupDue(S, today, online = '') {
+    const dates = writtenDates(S);
     if (!dates.length) return null;
-    const since = S.lastBackup || dates[0];
+    const last = S.lastBackup > online ? S.lastBackup : online, since = last || dates[0];
     const days = Math.round((parseKey(today) - parseKey(since)) / 86400000);
-    return days >= 7 ? { days, never: !S.lastBackup } : null;
+    return days >= (online ? 3 : 7) ? { days, never: !last } : null;
+  }
+  // What an automatic backup holds: who the account belongs to, which homes' links were sent, and the register.
+  // Role and language are left out: they are only where the person was looking.
+  const packBackup = (person, links, S) => ({ v: 1, name: person.name, phone: person.phone, roles: person.roles, links, register: { ...S, role: null, lang: 'en' } });
+  function openBackup(raw) {
+    const register = normalise(raw?.register);
+    if (!register) return null;
+    const roles = ['delivery', 'farm', 'me'].filter((r) => Array.isArray(raw.roles) && raw.roles.includes(r));
+    const links = Object.fromEntries(Object.entries(isObj(raw.links) ? raw.links : {}).filter(([k, v]) => /^[a-z0-9]{1,40}$/i.test(k) && typeof v === 'string').map(([k, v]) => [k, v.slice(0, 60)]));
+    return { name: text(raw.name, 60), roles, links, register };
   }
 
   // Rebuilds state from any v1 or v2 data, keeping only known fields of the right type.
@@ -404,7 +418,7 @@
 
   const api = { dateKey, monthOf, parseKey, daysInMonth, monthDates, addMonths, addDays, round2,
     isAway, isDue, unmarkedDays, writtenIn, planOn, roundDay, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
-    encodeBill, decodeBill, cleanBill, houseBook, riderPrices, farmPrices, compareBill, homeDays, riderMonth, removeHouse, blank, normalise, merge, backupDue, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
+    encodeBill, decodeBill, cleanBill, houseBook, riderPrices, farmPrices, compareBill, homeDays, riderMonth, removeHouse, blank, normalise, merge, backupDue, hasRecords, packBackup, openBackup, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;
 })(this);

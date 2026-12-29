@@ -2,7 +2,7 @@
 // so a server login can replace it later without touching the screens.
 //
 // Honest limit: this is a lock for casual eyes. Data on the phone is not encrypted,
-// and an account exists only on the phone where it was made.
+// and an account exists only on the phones where it was made or logged in.
 function createAccounts(store, C) {
   'use strict';
   const PEOPLE = 'dairytrio.people', SESSION = 'dairytrio.session', CLAIMED = 'dairytrio.claimed';
@@ -52,7 +52,7 @@ function createAccounts(store, C) {
   // register it took over, which would otherwise stay behind as a second copy.
   function remove(id) {
     write(PEOPLE, people().filter((p) => p.id !== id));
-    for (const k of [dataKey(id), 'dairytrio.later.' + id, 'dairytrio.awayseen.' + id, 'dairytrio.cloud.' + id, 'dairytrio.links.' + id]) store.removeItem(k);
+    for (const k of [dataKey(id), 'dairytrio.later.' + id, 'dairytrio.awayseen.' + id, 'dairytrio.cloud.' + id, 'dairytrio.links.' + id, 'dairytrio.backup.' + id]) store.removeItem(k);
     if (read(SESSION, null)?.id === id) store.removeItem(SESSION);
     if (store.getItem(CLAIMED) === id) for (const k of ['dairytrio.v1', 'dairytrio.v2', CLAIMED]) store.removeItem(k);
   }

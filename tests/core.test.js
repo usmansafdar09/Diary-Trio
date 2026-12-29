@@ -235,3 +235,22 @@ test('the calendar tick survives changes to a house', () => {
   c.plan = [item('cow', 'am', '2026-12-02')];
   assert.equal(C.normalise(JSON.parse(JSON.stringify(S))).customers[0].plan[0].since, '2026-12-02');
 });
+
+test('an automatic backup holds the account and the register, and survives damage', () => {
+  const S = C.blank();
+  assert.equal(C.hasRecords(S), false);                                       // nothing to save yet
+  S.customers.push({ id: 'a', name: 'Ali', phone: '', area: '', plan: [], freq: 'daily', startDate: '2026-12-01', active: true, awayFrom: '', awayTo: '' });
+  S.entries['a|2026-12-01|am|cow'] = { qty: 1, rate: 200 }; S.role = 'delivery'; S.lang = 'ur';
+  assert.equal(C.hasRecords(S), true);
+  const person = { id: 'x', name: 'Rider', phone: '923001234567', roles: ['delivery', 'me'], salt: 's', hash: 'h' };
+  const sent = JSON.parse(JSON.stringify(C.packBackup(person, { a: 'ready' }, S)));
+  assert.equal(JSON.stringify(sent).includes('"hash"') || JSON.stringify(sent).includes('"salt"'), false);
+  const back = C.openBackup(sent);
+  assert.deepEqual([back.name, back.roles, back.links], ['Rider', ['delivery', 'me'], { a: 'ready' }]);
+  assert.deepEqual(back.register.entries, S.entries);
+  assert.equal(back.register.role, null);
+  assert.equal(C.openBackup({}), null);
+  assert.deepEqual(C.openBackup({ roles: 'x', links: [1], register: S }).roles, []);
+  assert.equal(C.backupDue(S, '2026-12-30', '2026-12-28'), null);             // a fresh online copy is enough
+  assert.deepEqual(C.backupDue(S, '2026-12-31', '2026-12-28'), { days: 3, never: false });
+});
