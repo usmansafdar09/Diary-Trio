@@ -1009,6 +1009,9 @@
     if (!bk(id).shown) return false;                         // told first, saved after
     backing = true;
     try {
+      // An account made before numbers were hidden: asking for its code once converts it.
+      if (!bk(id).hidden && await CL.loginId(person.phone) !== person.phone) bk(id, { hidden: true });
+      if (!same()) return false;
       if (!bk(id).checked) {
         const row = await CL.backup(id), old = row && row.device !== bk(id).device && C.openBackup(row.data);
         if (!same()) return false;

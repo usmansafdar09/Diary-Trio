@@ -121,6 +121,7 @@ the number, because there is no server to send a code. An account opens on anoth
 **Automatic backup:** while a person is signed in online, the app saves the whole register there by itself: at the first change of the day, then at most every 15 minutes, and when the app is put away. One copy is kept for each day, the newest 30 in all. It works only while the app is open, because phones do not let a web app run on its own.
 
 - **What a copy holds:** the person's name, number and roles, which homes' links were sent, and every register. Never the PIN.
+- **Encrypted in the database:** the copies are stored encrypted, and sign-in numbers are kept only as a code made with a secret key. *Why the database holds the key and not the PIN:* a 6-digit PIN is quickly guessed by a computer, and a forgotten one would lose the records for good.
 - **New phone, or cleared browser:** log in with the same number and PIN, and the newest copy comes back. Signing up again with that number finds it too; if the PIN is different, the app asks for the old one.
 - **Records on both phones:** the app asks before adding the older ones. *Why:* only the person knows if they belong together.
 - **Two phones on one account** keep separate copies, so neither overwrites the other. They are not kept in step with each other.
@@ -196,7 +197,7 @@ A home with online sharing can ask to be told when the rider writes today's milk
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v27 → v28).
+- After editing files, raise `CACHE` in `sw.js` (v28 → v29).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.
