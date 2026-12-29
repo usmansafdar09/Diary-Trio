@@ -254,3 +254,14 @@ test('an automatic backup holds the account and the register, and survives damag
   assert.equal(C.backupDue(S, '2026-12-30', '2026-12-28'), null);             // a fresh online copy is enough
   assert.deepEqual(C.backupDue(S, '2026-12-31', '2026-12-28'), { days: 3, never: false });
 });
+
+test('a home that is out can still get milk at another place', () => {
+  const c = { id: 'a', active: true, freq: 'daily', startDate: '2026-12-01', awayFrom: '2026-12-10', awayTo: '2026-12-12', plan: [{ milk: 'cow', shift: 'am', qty: 1, rate: 200 }] };
+  assert.equal(C.isDue(c, '2026-12-11'), false);
+  c.dropNote = 'Reception';
+  assert.equal(C.isDue(c, '2026-12-11'), true);
+  assert.deepEqual(['2026-12-09', '2026-12-10', '2026-12-12', '2026-12-13'].map((k) => C.dropAt(c, k)), ['', 'Reception', 'Reception', '']);
+  const S = C.blank(); S.customers = [c];
+  assert.equal(C.normalise(JSON.parse(JSON.stringify(S))).customers[0].dropNote, 'Reception');
+  assert.equal(C.dropAt({ ...c, awayFrom: '', awayTo: '' }, '2027-05-01'), 'Reception');      // no dates: always
+});

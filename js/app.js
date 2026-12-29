@@ -270,7 +270,7 @@
       ${loaded && given > loaded ? `<p class="note danger">${t('overCan')}</p>` : ''}
       <button class="btn" data-day="${now}">${t('todayHomes')}${left ? ` (${left} ${t('leftHomes')})` : ''}</button>
       ${awayToday().length ? `<button class="textbtn" data-away>${t('awayPop')}: ${awayToday().length}. ${t('check')}</button>` : ''}
-      ${asks.length && online() ? `<button class="textbtn" data-asks>${t('asksTitle')}: ${asks.length}. ${t('check')}</button>` : ''}
+      ${asksLine()}
       ${monthStepper()}${calendar((k) => {
         const d = C.roundDay(S, k);
         return !d.homes ? ['', ''] : !d.left ? ['yes', '✓'] : [k < now ? 'gapday' : '', d.left];
@@ -294,6 +294,8 @@
     if (view.day) view.month = C.monthOf(view.date);
     view.day = false;
   }
+  const dropLine = (c, date) => { const at = C.dropAt(c, date); return at ? `<small class="drop">${t('leaveAt')}: <bdi>${esc(at)}</bdi></small>` : ''; };
+  const asksLine = () => (asks.length && online() ? `<button class="textbtn" data-asks>${t('asksTitle')}: ${asks.length}. ${t('check')}</button>` : '');
   function screenRoundDay(el) {
     const { date } = view, used = shiftsOf(date), { shift } = view;
     const all = roundStops(), stops = all.filter((s) => s.marks.length), others = all.filter((s) => !s.marks.length);
@@ -304,7 +306,7 @@
     const open = stops.filter((s) => s.open);
     const q = view.q.trim().toLowerCase();
     const shown = stops.filter((s) => (!view.left || s.open) && (!q || (s.c.name + ' ' + s.c.area).toLowerCase().includes(q)));
-    el.innerHTML = `<button class="btn line" data-calendar>${icon('month')}&nbsp;${t('wholeMonth')}</button>${dayStepper()}${used.length > 1 ? seg('shift', C.SHIFTS, shift) : ''}
+    el.innerHTML = `<button class="btn line" data-calendar>${icon('month')}&nbsp;${t('wholeMonth')}</button>${dayStepper()}${asksLine()}${used.length > 1 ? seg('shift', C.SHIFTS, shift) : ''}
       ${open.length ? `<button class="btn" data-rest>${icon('check')}&nbsp;${t(open.length === stops.filter((s) => s.due && s.marks.some((m) => m.plan)).length ? 'allGot' : 'markRest')} (${open.length})</button>`
         : later && used.length > 1 ? `${stops.some((s) => s.marks.some((m) => m.done)) ? `<p class="note ok">${t(shift + 'Done')}</p>` : ''}<button class="btn" data-shift="${next}">${t(next + 'Homes')} (${later} ${t('leftHomes')})</button>`
         : !later && stops.some((s) => s.marks.some((m) => m.done)) ? `<p class="note ok">${t('roundDone')}</p>` : ''}
@@ -314,7 +316,7 @@
         <button class="toggle" data-left aria-pressed="${view.left}">${t('remaining')} <b>${open.length}</b></button></div>` : ''}
       <ol class="page">${shown.map((s) => `<li class="${s.due || s.marks.some((m) => m.entry) ? '' : 'faded'}">
         <span class="no">${S.customers.indexOf(s.c) + 1}</span>
-        <button class="who" data-open="${s.c.id}"><b>${esc(s.c.name)}</b><small>${esc(s.c.area)}</small></button>
+        <button class="who" data-open="${s.c.id}"><b>${esc(s.c.name)}</b><small>${esc(s.c.area)}</small>${dropLine(s.c, date)}</button>
         <span class="marks">${s.marks.map((m) => {
           const id = `data-c="${s.c.id}" data-m="${m.milk}"`;
           const kind = m.milk === 'mix' ? '' : `<small>${t(m.milk)}</small>`;
@@ -326,7 +328,7 @@
       ${shown.length ? '' : `<p class="empty">${t(!stops.length ? 'noHouseShift' : q ? 'noMatch' : later ? shift + 'Done' : 'roundDone')}</p>`}
       ${others.length ? `<button class="btn line" data-other aria-expanded="${view.other}">${t(shift === 'am' ? 'pmHomes' : 'amHomes')} (${others.length})&nbsp;${icon(view.other ? 'up' : 'down')}</button>` : ''}
       ${others.length && view.other ? `<p class="note">${t(shift === 'am' ? 'giveNowAm' : 'giveNowPm')}</p><ol class="page">${others.map((s) => `<li class="${s.due ? '' : 'faded'}"><span class="no">${S.customers.indexOf(s.c) + 1}</span>
-        <button class="who" data-open="${s.c.id}"><b>${esc(s.c.name)}</b><small>${esc(s.c.area)}</small></button>
+        <button class="who" data-open="${s.c.id}"><b>${esc(s.c.name)}</b><small>${esc(s.c.area)}</small>${dropLine(s.c, date)}</button>
         <span class="marks">${!s.due ? `<button class="mark off" data-open="${s.c.id}">${t(C.isAway(s.c, date) ? 'away' : 'notToday')}</button>` : s.usual.map((p) => (C.writtenIn(S, s.c, date, p)
           ? `<button class="mark off" data-open="${s.c.id}" data-s="${p.shift}">✓ ${t(p.shift)}</button>`
           : `<button class="mark" data-give data-c="${s.c.id}" data-m="${p.milk}">${lit(p.qty)}${p.milk === 'mix' ? '' : `<small>${t(p.milk)}</small>`}</button>`)).join('')}</span></li>`).join('')}</ol>` : ''}`;
@@ -334,6 +336,7 @@
     on(el, '[data-shift]', (b) => { view.shift = b.dataset.shift; render(); });
     on(el, '[data-other]', () => { view.other = !view.other; render(); });
     on(el, '[data-calendar]', goUp);
+    on(el, '[data-asks]', checkAsks);
     on(el, '[data-left]', () => { view.left = !view.left; render(); });
     on(el, '[type=search]', (i) => {
       view.q = i.value; render();
@@ -636,6 +639,7 @@
       <p class="note danger" data-low></p>
       <div class="two"><label>${t('freq')}${sel('freq', ['daily', 'alternate'], x.freq)}</label>${dateField(t('startDate'), 'startDate', x.startDate, 'required')}</div>
       <h3>${t('awayTitle')}</h3><div class="two">${dateField(t('from'), 'awayFrom', x.awayFrom)}${dateField(t('to'), 'awayTo', x.awayTo)}</div>
+      ${field(t('leaveAtForm'), 'dropNote', x.dropNote || '', 'text', 'maxlength="80" autocomplete="off"')}<p class="note">${t('leaveAtHint')}</p>
       ${c ? `<label class="check"><input type="checkbox" name="stopped" ${x.active ? '' : 'checked'}> ${t('stop')}</label>` : ''}
       <button class="btn">${t('save')}</button></form>${c ? `<button class="textbtn danger center" data-remove>${t('removeHouse')}</button>` : ''}`, (el) => {
       on(el, '[data-remove]', () => removeHouse(c));
@@ -659,7 +663,7 @@
         const awayFrom = f(form, 'awayFrom').value, awayTo = f(form, 'awayTo').value;
         if (awayFrom && awayTo && awayTo < awayFrom) { toast(t('badDates')); return; }
         const rec = { id: x.id || uid(), name: name.value.trim(), area: f(form, 'area').value.trim(), phone: f(form, 'phone').value.trim(),
-          plan: [...plan.values()], freq: f(form, 'freq').value, startDate: f(form, 'startDate').value, active: !f(form, 'stopped')?.checked, awayFrom, awayTo };
+          plan: [...plan.values()], freq: f(form, 'freq').value, startDate: f(form, 'startDate').value, active: !f(form, 'stopped')?.checked, awayFrom, awayTo, dropNote: f(form, 'dropNote').value.trim() };
         sheet.close();
         change(t('saved'), () => { if (c) Object.assign(house(c.id), rec); else S.customers.push(rec); });
         if (!c && online() && navigator.onLine) shareHouse(rec, true);
@@ -895,22 +899,38 @@
   }
   // Home side: there is no server yet, so the message goes by WhatsApp and the rider marks the house.
   function tellAway() {
-    const message = (from, to) => `${t('awayMsg')}\n${t('from')}: ${niceDate(from)}\n${t('to')}: ${niceDate(to)}`;
-    const link = (from, to) => 'https://wa.me/?text=' + encodeURIComponent(message(from, to));
-    openSheet(t('notHome'), t('notHomeHint'), `<form><div class="two">${dateField(t('from'), 'from', today())}${dateField(t('to'), 'to', today())}</div></form>
+    let leave = false;                                       // the milk still comes, but to another place
+    const message = (from, to, place) => `${leave ? `${t('dropMsg')} ${place}` : t('awayMsg')}\n${t('from')}: ${niceDate(from)}\n${t('to')}: ${niceDate(to)}`;
+    const link = (from, to, place) => 'https://wa.me/?text=' + encodeURIComponent(message(from, to, place));
+    openSheet(t('notHome'), t('notHomeHint'), `<form><div class="two">${dateField(t('from'), 'from', today())}${dateField(t('to'), 'to', today())}</div>
+      ${seg('leave', ['noMilkThen', 'leaveIt'], 'noMilkThen')}
+      <div data-place hidden>${field(t('leaveWhere'), 'place', '', 'text', 'maxlength="80" autocomplete="off"')}
+      <div class="chips">${['atReception', 'atGuard', 'atNeighbour'].map((k) => `<button type="button" data-put="${k}">${t(k)}</button>`).join('')}</div></div></form>
       ${joined.length && online() ? `<button class="btn" data-send>${t('sendRider')}</button>` : ''}
       <a class="btn wa" target="_blank" rel="noopener" href="${link(today(), today())}">${t('tellRider')}</a>`, (el) => {
       const form = $('form', el), wa = $('a.wa', el);
       on(el, '[data-send]', () => {
         const from = f(form, 'from').value, to = f(form, 'to').value;
         if (!from || !to || to < from) { toast(t('badDates')); return; }
-        sendAsk('away', from, to, '');
+        const at = place.value.trim();
+        if (leave && !at) { fail('needPlace', place); return; }
+        if (leave) sendAsk('drop', from, to, at); else sendAsk('away', from, to, '');
       });
-      form.addEventListener('input', () => {
-        const from = f(form, 'from').value, to = f(form, 'to').value, ok = from && to && to >= from;
-        if (ok) wa.href = link(from, to); else wa.removeAttribute('href');
+      const place = f(form, 'place');
+      const update = () => {
+        const from = f(form, 'from').value, to = f(form, 'to').value, ok = from && to && to >= from, at = place.value.trim();
+        if (ok && (!leave || at)) wa.href = link(from, to, at); else wa.removeAttribute('href');
         if (from && to && !ok) toast(t('badDates'));
+      };
+      form.addEventListener('input', update);
+      form.addEventListener('submit', (e) => e.preventDefault());
+      wa.addEventListener('click', () => { if (leave && !place.value.trim()) fail('needPlace', place); });
+      on(el, '[data-leave]', (b) => {
+        leave = b.dataset.leave === 'leaveIt';
+        el.querySelectorAll('[data-leave]').forEach((x) => x.setAttribute('aria-pressed', x === b));
+        $('[data-place]', el).hidden = !leave; update();
       });
+      on(el, '[data-put]', (b) => { place.value = t(b.dataset.put); update(); });
     });
   }
 
@@ -1256,9 +1276,9 @@
     if (!asks.length) { sheet.close(); return; }
     const who = (r) => S.customers.find((c) => c.id === r.shares.house);
     openSheet(t('asksTitle'), t('asksHint'), `<ul class="page plain">${asks.map((r) => `<li class="awayrow">
-        <span class="who"><b>${esc(who(r)?.name || '?')}</b><small>${t(r.kind === 'away' ? 'awayAsk' : 'differsTitle')}: ${niceDate(r.from_date)}${r.to_date !== r.from_date ? ` – ${niceDate(r.to_date)}` : ''}</small>${r.kind === 'differs' ? `<small class="pre">${esc(r.note)}</small>` : ''}</span>
+        <span class="who"><b>${esc(who(r)?.name || '?')}</b><small>${t({ away: 'awayAsk', drop: 'dropAsk' }[r.kind] || 'differsTitle')}: ${niceDate(r.from_date)}${r.to_date !== r.from_date ? ` – ${niceDate(r.to_date)}` : ''}</small>${r.kind === 'differs' ? `<small class="pre">${esc(r.note)}</small>` : r.kind === 'drop' ? `<small class="drop">${t('leaveAt')}: <bdi>${esc(r.note)}</bdi></small>` : ''}</span>
         ${r.kind === 'differs' && who(r) ? `<button class="btn line" data-open="${r.id}">${t('openDay')}</button>` : ''}
-        <div class="two"><button class="btn line" data-no="${r.id}">${t('refuse')}</button><button class="btn" data-ok="${r.id}">${t(r.kind === 'away' ? 'accept' : 'done')}</button></div></li>`).join('')}</ul>`, (el) => {
+        <div class="two"><button class="btn line" data-no="${r.id}">${t('refuse')}</button><button class="btn" data-ok="${r.id}">${t(r.kind === 'differs' ? 'done' : 'accept')}</button></div></li>`).join('')}</ul>`, (el) => {
       const reply = async (rid, status, then) => {
         try { await CL.answer(person.id, rid, status); } catch { toast(t('noSignal')); return; }
         const r = asks.find((x) => x.id === rid);
@@ -1267,8 +1287,8 @@
       };
       on(el, '[data-no]', (b) => reply(b.dataset.no, 'rejected'));
       on(el, '[data-ok]', (b) => reply(b.dataset.ok, 'done', (r) => {
-        const c = r.kind === 'away' && who(r);
-        if (c) change(`${c.name}: ${t('away')}`, () => Object.assign(house(c.id), { awayFrom: r.from_date, awayTo: r.to_date }), checkAsks);
+        const c = r.kind !== 'differs' && who(r), dropNote = r.kind === 'drop' ? r.note.trim().slice(0, 80) : '';
+        if (c) change(`${c.name}: ${dropNote || t('away')}`, () => Object.assign(house(c.id), { awayFrom: r.from_date, awayTo: r.to_date, dropNote }), checkAsks);
       }));
       on(el, '[data-open]', (b) => {
         const r = asks.find((x) => x.id === b.dataset.open), c = who(r);
@@ -1280,7 +1300,7 @@
   // Home: send a request to the rider.
   async function sendAsk(kind, from, to, note) {
     try { await CL.ask(person.id, joined[0].id, kind, from, to, note); sheet.close(); toast(t('askSent')); }
-    catch { toast(t('noSignal')); }
+    catch (err) { toast(t(err.status === 400 ? 'onlineSetup' : 'noSignal')); }
   }
 
   /* ---------- menu ---------- */

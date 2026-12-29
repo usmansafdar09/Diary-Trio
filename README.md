@@ -158,8 +158,8 @@ Houses > the house > **Remove this house**. It deletes the house, its milk and i
 ## Not at home
 
 - **Rider:** the first time Round is opened each day, a pop-up lists the houses marked away. For each, **Still away** or **Back, deliver** (which ends the absence yesterday, with Undo). A line on Round opens it again.
-- **Home:** **I'm not home** writes a WhatsApp message with the dates and no link. The rider then marks the house away.
-- **Why by WhatsApp:** there is no server, so one phone cannot tell another. With a database the customer's tap would reach the pop-up by itself.
+- **Home:** **I'm not home** asks for the days, then **Do not bring milk** or **Leave it somewhere** with a place such as the reception. A home joined to its rider sends it in the app; any home can send it on WhatsApp.
+- **Milk left elsewhere:** once the rider accepts, the home stays on the round and "Leave at: Reception" shows under its name on those days. The rider can also write the place in the house form. *Why one set of dates:* a home is either away with no milk or away with a place to leave it, so the two can never disagree (`isAway()` and `dropAt()` in `js/core.js`).
 
 ## Prices
 The seller sets any price. A rider who buys sees the average buying rate, selling rate and margin per litre in Khata; a farm sees selling rate against cost per litre on Costs. A price below the floor (cost per litre for a farm, the last rate paid to a farm otherwise) is pointed out on the house and sale forms. *Why warn and not block:* a seller may have a reason, such as a relative or a late payer. Homes never receive buying rates or costs.
@@ -197,7 +197,7 @@ A home with online sharing can ask to be told when the rider writes today's milk
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v28 → v29).
+- After editing files, raise `CACHE` in `sw.js` (v29 → v30).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.

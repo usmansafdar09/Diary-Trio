@@ -149,3 +149,5 @@ input[type=date]::-webkit-date-and-time-value { text-align:start; min-height:1.4
 .code { font-size:32px; font-weight:750; letter-spacing:.12em; text-align:center; margin:16px 0; user-select:all; }
 .pre { white-space:pre-line; }
 dialog:focus { outline:none; }
+.who small.drop { color:var(--tint); font-weight:650; } [data-place][hidden] { display:none; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px; } .chips button { min-height:44px; padding:4px 16px; border:2px solid var(--rule); border-radius:6px; font-weight:600; }

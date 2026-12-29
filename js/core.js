@@ -34,7 +34,10 @@
   const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
   /* ---------- schedule ---------- */
-  const isAway = (c, key) => !!c.awayFrom && key >= c.awayFrom && (!c.awayTo || key <= c.awayTo);
+  // Not at home, and no milk wanted. With a place to leave it ("dropNote") the milk still comes.
+  const isAway = (c, key) => !c.dropNote && !!c.awayFrom && key >= c.awayFrom && (!c.awayTo || key <= c.awayTo);
+  // Where to leave the milk that day, or ''. Without dates the note always holds.
+  const dropAt = (c, key) => (c.dropNote && (!c.awayFrom || key >= c.awayFrom) && (!c.awayTo || key <= c.awayTo) ? c.dropNote : '');
 
   // Used only to highlight, never to record: a register must contain only
   // what a person actually marked.
@@ -363,6 +366,7 @@
       startDate: isDate(c.startDate) ? c.startDate : dateKey(new Date()),
       active: c.active !== false,
       awayFrom: isDate(c.awayFrom) ? c.awayFrom : '', awayTo: isDate(c.awayTo) ? c.awayTo : '',
+      ...(text(c.dropNote).trim() ? { dropNote: text(c.dropNote).trim() } : {}),
     }));
     for (const [k, e] of Object.entries(obj(raw.entries))) {
       const [cid, date, shift = 'am', milk = 'mix'] = k.split('|');
@@ -417,7 +421,7 @@
   }
 
   const api = { dateKey, monthOf, parseKey, daysInMonth, monthDates, addMonths, addDays, round2,
-    isAway, isDue, unmarkedDays, writtenIn, planOn, roundDay, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
+    isAway, dropAt, isDue, unmarkedDays, writtenIn, planOn, roundDay, statement, ANIMALS, USES, MILKS, SHIFTS, emptyDay, farmDay,
     encodeBill, decodeBill, cleanBill, houseBook, riderPrices, farmPrices, compareBill, homeDays, riderMonth, removeHouse, blank, normalise, merge, backupDue, hasRecords, packBackup, openBackup, sendOwn, removeOwn, business, waNumber, validPhone, csvCell };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Core = api;
