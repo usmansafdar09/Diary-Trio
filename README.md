@@ -107,6 +107,8 @@ PINs are 6 digits. Accounts made earlier with 4 digits still open, and are then 
 
 An account opens on another phone with the same number and PIN.
 
+**Forgotten PIN:** the number alone is not enough. It takes the recovery code shown at sign-up, or a code by SMS where that is switched on. Five wrong recovery codes lock it for 15 minutes. A reset signs every phone out online and gives a new recovery code. A new code is also in **Menu → Recovery code**, and asks for the PIN. *Why:* a number is not a secret, so it must not open someone's register.
+
 ## Run it
 
 - **On a computer:** `python -m http.server 8000`, then open http://localhost:8000. Add `?demo` for sample data that is never saved.
@@ -196,7 +198,7 @@ A home with online sharing can ask to be told when the rider writes today's milk
 
 ## Changing the code
 
-- After editing files, raise `CACHE` in `sw.js` (v32 → v33).
+- After editing files, raise `CACHE` in `sw.js` (v33 → v34).
 - Dates are local, never UTC. Otherwise an early delivery in Pakistan lands on the previous day.
 - Everything typed by a person goes through `esc()` before it reaches the page, and through `csvCell()` before Excel.
 - Data from version 1 is converted by the first account made on the phone, and the old copy is kept.

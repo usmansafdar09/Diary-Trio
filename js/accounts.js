@@ -51,7 +51,7 @@ function createAccounts(store, C) {
   // register it took over, which would otherwise stay behind as a second copy.
   function remove(id) {
     write(PEOPLE, people().filter((p) => p.id !== id));
-    for (const k of [dataKey(id), 'dairytrio.later.' + id, 'dairytrio.awayseen.' + id, 'dairytrio.cloud.' + id, 'dairytrio.links.' + id, 'dairytrio.backup.' + id]) store.removeItem(k);
+    for (const k of [dataKey(id), 'dairytrio.later.' + id, 'dairytrio.awayseen.' + id, 'dairytrio.cloud.' + id, 'dairytrio.out.' + id, 'dairytrio.links.' + id, 'dairytrio.backup.' + id]) store.removeItem(k);
     if (read(SESSION, null)?.id === id) store.removeItem(SESSION);
     if (store.getItem(CLAIMED) === id) for (const k of ['dairytrio.v1', 'dairytrio.v2', CLAIMED]) store.removeItem(k);
   }

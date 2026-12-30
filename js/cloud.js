@@ -4,10 +4,11 @@ function createCloud(config, store) {
   'use strict';
   const base = String(config?.url || '').trim().replace(/\/+$/, ''), apikey = String(config?.key || '').trim();
   const keyOf = (id) => 'dairytrio.cloud.' + id;
+  const outKey = (id) => 'dairytrio.out.' + id;          // set when the server signed this phone out
   const session = (id) => { try { return JSON.parse(store.getItem(keyOf(id))); } catch { return null; } };
   const keep = (id, r) => {
     const s = { uid: r.user.id, access: r.access_token, refresh: r.refresh_token, expires: Date.now() + r.expires_in * 1000 };
-    store.setItem(keyOf(id), JSON.stringify(s));
+    store.setItem(keyOf(id), JSON.stringify(s)); store.removeItem(outKey(id));
     return s;
   };
 
@@ -53,7 +54,7 @@ function createCloud(config, store) {
     if (s.expires < Date.now() + 60000) {
       // A sign-in the server no longer accepts is dropped, so the app asks for the PIN instead of failing quietly.
       try { s = keep(id, await http('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: { refresh_token: s.refresh } })); }
-      catch (e) { if (e.status === 400 && session(id)?.refresh === s.refresh) store.removeItem(keyOf(id)); throw e; }
+      catch (e) { if (e.status === 400 && session(id)?.refresh === s.refresh) { store.removeItem(keyOf(id)); store.setItem(outKey(id), '1'); } throw e; }
     }
     return http(path, { ...options, token: s.access });
   }
@@ -64,6 +65,14 @@ function createCloud(config, store) {
     ready: !!(base && apikey), session, connect, signin, loginId, keep, keyOf,
     forget: (id) => store.removeItem(keyOf(id)),
     setPin: (id, pin) => call(id, '/auth/v1/user', { method: 'PUT', body: { password: pin } }),
+    signedOut: (id) => !!store.getItem(outKey(id)),
+    // forgotten PIN. Each answers { status, code }: ok, wrong, locked, have (a code was already saved).
+    makeCode: (id, pin, missing) => rest(id, 'rpc/make_recovery_code', { method: 'POST', body: { p_pin: pin, p_missing: !!missing } }),
+    confirmCode: (id, code) => rest(id, 'rpc/confirm_recovery_code', { method: 'POST', body: { p_code: code } }),
+    resetPin: (phone, code, pin) => http('/rest/v1/rpc/reset_pin', { method: 'POST', body: { p_phone: phone, p_code: code, p_pin: pin } }),
+    smsOn: () => http('/functions/v1/reset').then((r) => r?.on === true, () => false),
+    sendSms: (phone) => http('/functions/v1/reset', { method: 'POST', body: { phone } }),
+    resetBySms: (phone, code, pin) => http('/functions/v1/reset', { method: 'POST', body: { phone, code, pin }, wait: 30000 }),
     // rider
     myHouses: (id) => rest(id, `shares?select=id,house,code,home&rider=eq.${session(id).uid}`),
     share: async (id, house) => (await rest(id, 'shares?on_conflict=rider,house&select=id,house,code,home', { method: 'POST', body: { house }, prefer: 'resolution=ignore-duplicates,return=representation' }))[0]

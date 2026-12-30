@@ -990,13 +990,14 @@
     await backupOnline();                                   // records from an older phone come back first
     if (person?.id !== w.id) return;
     if (pendingJoin) await joinPending(); else await cloudSync();
+    if (person?.id === w.id) await firstCode(w);
   }
   // The number is already online with another PIN, usually from an older phone. The old PIN proves it is the same
   // person; the online PIN then becomes the new one.
   function oldPin(pin, parent) {
     if (sheet.open && !parent) return;                       // the bar under the title still says it is not saved online
     const p = person;
-    openSheet(t('oldPinTitle'), `<bdi>+${esc(p.phone)}</bdi>`, `<p>${t('oldPinWhy')}</p><form>${pinField(t('oldPin'), 'cur')}<button class="btn">${t('bringBack')}</button></form><p class="note">${t('oldPinLost')}</p>`, (el) => on(el, 'form', async (form, e) => {
+    openSheet(t('oldPinTitle'), `<bdi>+${esc(p.phone)}</bdi>`, `<p>${t('oldPinWhy')}</p><form>${pinField(t('oldPin'), 'cur')}<button class="btn">${t('bringBack')}</button></form><p class="note">${t('oldPinLost')}</p><button class="textbtn" data-forgot>${t('forgotPin')}</button>`, (el) => { on(el, '[data-forgot]', () => forgotPin(S.role)); on(el, 'form', async (form, e) => {
       e.preventDefault();
       const b = $('.btn', form); b.disabled = true;
       try {
@@ -1007,7 +1008,7 @@
         await backupOnline(); showBanner(); if (pendingJoin) await joinPending(); else await cloudSync();
       } catch (err) { if (err.status === 400) fail('wrongPin', f(form, 'cur')); else toast(t('noSignal')); }
       finally { b.disabled = false; }
-    }, 'submit'), parent);
+    }, 'submit'); }, parent);
   }
 
   /* ---------- automatic backup ---------- */
@@ -1322,9 +1323,8 @@
       <h3>${t('backup')}</h3><p class="note ${online() && bk(person.id).at ? 'ok' : ''}">${!online() ? t('backupHint') : bk(person.id).at ? `${t('savedOnline')}: <bdi>${savedAt(bk(person.id))}</bdi>` : t('willSave')}</p>${online() ? `<button class="btn line" data-copies>${t('onlineCopies')}</button>` : ''}<div class="two"><button class="btn line" data-backup>${t('backup')}</button>
       <label class="btn line">${t('restore')}<input type="file" accept=".json,application/json" hidden></label></div>
       ${CL.ready && person ? `<button class="btn line" data-sharing>${t('sharing')}</button>` : ''}
-      <button class="textbtn" data-faq>${t('faq')}</button>
-      <button class="textbtn" data-privacy>${t('privacy')}</button>
-      ${person ? `<button class="btn line" data-pin>${t('changePin')}</button><button class="btn line danger" data-out>${t('logout')}</button>
+      <div class="links"><button data-faq>${t('faq')}</button><button data-privacy>${t('privacy')}</button></div>
+      ${person ? `<button class="btn line" data-pin>${t('changePin')}</button>${online() ? `<button class="btn line" data-code>${t('recCode')}</button>` : ''}<button class="btn line danger" data-out>${t('logout')}</button>
       <button class="textbtn danger" data-delete>${t('delAccount')}</button>` : ''}`, (el) => {
       on(el, 'form', (form, e) => { e.preventDefault(); sheet.close(); change(t('saved'), () => { S.name = f(form, 'myname').value.trim(); }); }, 'submit');
       on(el, '[data-unit]', (b) => { unit = b.dataset.unit === 'unitKg' ? 'kg' : 'litre'; store.setItem('dairytrio.unit', unit); render(); openMenu(); });
@@ -1336,6 +1336,7 @@
       on(el, '[data-rate]', () => bulkRate('buffalo', openMenu));
       on(el, '[data-addrole]', (b) => offerRole(b.dataset.addrole, openMenu));
       on(el, '[data-pin]', () => changePin());
+      on(el, '[data-code]', () => askCode(openMenu));
       on(el, '[data-out]', () => { sheet.close(); logout(); });
       on(el, '[data-backup]', () => { sheet.close(); backup(); });
       on(el, 'input[type=file]', async (i) => {
@@ -1369,10 +1370,16 @@
       return;
     }
     const ask = open && store.getItem(laterKey()) !== today();
-    const off = ask && CL.ready && !online() && !waiting && C.hasRecords(S);
+    if (ask && online() && !mine.code) {
+      el.innerHTML = `<span>${t('codeNews')}</span><span class="acts"><button data-now>${t('getCode')}</button><button data-later>${t('later')}</button></span>`;
+      $('[data-now]', el).onclick = () => askCode();
+      $('[data-later]', el).onclick = () => { store.setItem(laterKey(), today()); showBanner(); };
+      return;
+    }
+    const off = ask && CL.ready && !online() && !waiting && (CL.signedOut(person.id) || C.hasRecords(S));
     const due = ask && !off && C.backupDue(S, today(), online() ? mine.day : '');
     if (off) {
-      el.innerHTML = `<span>${t('notOnline')}</span><span class="acts"><button data-now>${t('turnOn')}</button><button data-later>${t('later')}</button></span>`;
+      el.innerHTML = `<span>${t(CL.signedOut(person.id) ? 'signedOut' : 'notOnline')}</span><span class="acts"><button data-now>${t('turnOn')}</button><button data-later>${t('later')}</button></span>`;
       $('[data-now]', el).onclick = () => sharingSheet();
       $('[data-later]', el).onclick = () => { store.setItem(laterKey(), today()); showBanner(); };
       return;
@@ -1454,7 +1461,7 @@
       ${pendingJoin && role === 'me' ? `<p class="note ok">${t('joinFirst')}</p>` : ''}${seg('mode', ['login', 'signup'], mode)}${mode === 'login' ? login() : signup()}
 `;
     on(el, '[data-mode]', (b) => { view.mode = b.dataset.mode; render(); });
-    on(el, '[data-forgot]', forgotPin);
+    on(el, '[data-forgot]', () => forgotPin(role, f($('[data-login]', el), 'phone').value));
     on(el, '[data-privacy]', () => openPolicy());
     // Hashing a PIN takes a moment on a cheap phone: block double taps meanwhile.
     const submit = (sel, fn) => on(el, sel, async (form, e) => {
@@ -1469,7 +1476,11 @@
       const p = A.byPhone(phone);
       if (!p) { await loginHere(form, phone, role); return; }
       const pin = f(form, 'pin').value, old4 = pin.length === 4;
-      if (!await checkPin(p, f(form, 'pin'))) return;
+      const r = await A.verify(p, pin);
+      // The PIN may have been reset on another phone: then the online account knows it and this phone does not.
+      const moved = r === 'wrong' && CL.ready && /^\d{6}$/.test(pin) && await CL.signin(p.phone, pin).catch(() => null);
+      if (moved) { await A.setPin(p.id, pin); CL.keep(p.id, moved); bk(p.id, { code: false }); }
+      else if (r !== 'ok') { f(form, 'pin').value = ''; fail(r === 'locked' ? 'locked' : 'wrongPin', f(form, 'pin')); return; }
       enter(p.id, p.roles.includes(role) ? role : p.roles[0]);
       if (!old4) goOnline(pin);                             // a 4-digit PIN goes online once it is replaced
       if (!p.roles.includes(role)) offerRole(role);        // right person, but no such register yet
@@ -1507,10 +1518,15 @@
     if (!CL.ready) { fail('noAccount', f(form, 'phone')); return; }
     if (!/^\d{6}$/.test(pin)) { fail('badPin', f(form, 'pin')); return; }
     b.textContent = t('connecting');
+    try { await openHere(phone, pin, role); }
+    catch (err) { if (err.notFound) fail('noAccountOnline', f(form, 'phone')); else toast(t('noSignal')); }
+    finally { b.textContent = label; }
+  }
+  async function openHere(phone, pin, role) {
     let session, row;
     try { session = await CL.signin(C.waNumber(phone), pin); CL.keep('new', session); row = await CL.backup('new'); }
-    catch (err) { if (err.status === 400 && !session) fail('noAccountOnline', f(form, 'phone')); else toast(t('noSignal')); return; }
-    finally { CL.forget('new'); b.textContent = label; }
+    catch (err) { throw Object.assign(err, { notFound: err.status === 400 && !session }); }
+    finally { CL.forget('new'); }
     const old = row && C.openBackup(row.data), roles = old?.roles.length ? old.roles : [role];
     const p = await A.signup({ name: old?.name || '', phone, pin, roles });
     CL.keep(p.id, session);
@@ -1532,15 +1548,96 @@
         toast(t('saved'));
       }, 'submit'), ask ? openMenu : null);
   }
-  function forgotPin() {
-    openSheet(t('forgotPin'), '', `<form>${phoneField()}<div class="two">${pinField(t('newPin'), 'pin')}${pinField(t('pin2'), 'pin2')}</div><button class="btn">${t('save')}</button></form>`, (el) => on(el, 'form', async (form, e) => {
+  /* ---------- forgotten PIN ---------- */
+  // The number alone never resets a PIN. It takes the recovery code, or a code by SMS where that is switched on.
+  // The database checks the code, counts wrong tries and signs every other phone out.
+  function forgotPin(role, phone = '', how = 'code', sms = null, sent = false) {
+    if (!CL.ready) { toast(t('phoneOnly')); return; }
+    const code = field(t(how === 'sms' ? 'smsCode' : 'recCode'), 'code', '', 'text', how === 'sms' ? 'inputmode="numeric" maxlength="10" autocomplete="one-time-code" dir="ltr"' : 'maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX" dir="ltr"');
+    const pins = `<div class="two">${pinField(t('newPin'), 'pin')}${pinField(t('pin2'), 'pin2')}</div>`;
+    const ready = how === 'code' || sent;
+    openSheet(t('forgotPin'), '', `${sms ? seg('how', ['byCode', 'bySms'], how === 'sms' ? 'bySms' : 'byCode') : ''}<p>${t(how === 'code' ? 'codeWhy' : sent ? 'smsSent' : 'smsWhy')}</p>
+      <form>${phoneField(phone)}${ready ? code + pins : ''}<button class="btn">${t(ready ? 'resetPin' : 'sendSms')}</button></form>
+      ${sent ? `<button class="textbtn" data-again>${t('smsAgain')}</button>` : ''}${how === 'code' ? `<p class="note">${t('codeLost')}</p>` : ''}`, (el) => {
+      const typed = () => f($('form', el), 'phone').value;
+      on(el, '[data-how]', (x) => forgotPin(role, typed(), x.dataset.how === 'bySms' ? 'sms' : 'code', sms));
+      on(el, '[data-again]', () => forgotPin(role, typed(), 'sms', sms));
+      on(el, 'form', async (form, e) => {
+        e.preventDefault();
+        const number = goodPhone(form); if (!number) return;
+        const b = $('.btn', form), to = C.waNumber(number);
+        if (!ready) {
+          b.disabled = true;
+          try {
+            const r = await CL.sendSms(to);
+            if (r.status === 'sent') forgotPin(role, number, 'sms', sms, true); else toast(t(r.status === 'number' ? 'badPhone' : 'smsOff'));
+          } catch { toast(t('noSignal')); } finally { b.disabled = false; }
+          return;
+        }
+        if (!f(form, 'code').value.trim()) { fail('codeWrong', f(form, 'code')); return; }
+        const pin = newPinOf(form); if (!pin) return;
+        b.disabled = true;
+        try {
+          const r = await (how === 'sms' ? CL.resetBySms : CL.resetPin)(to, f(form, 'code').value.trim(), pin);
+          if (r.status !== 'ok') { fail(r.status === 'locked' ? 'codeLocked' : 'codeWrong', f(form, 'code')); return; }
+          await afterReset(number, pin, role, r.code);
+        } catch (err) { toast(t(err.status === 404 ? 'onlineSetup' : 'noSignal')); }
+        finally { b.disabled = false; }
+      }, 'submit');
+    });
+    if (sms === null) CL.smsOn().then((yes) => {
+      const form = $('form', sheet);
+      if (!yes || !sheet.open || !form || !f(form, 'code') || f(form, 'code').value || f(form, 'pin')?.value || $('h2', sheet)?.textContent !== t('forgotPin')) return;
+      forgotPin(role, f(form, 'phone').value, how, true);
+    });
+  }
+  // The PIN is already changed online. This phone follows, and the person sees the code that replaces the used one.
+  async function afterReset(phone, pin, role, code) {
+    const p = A.byPhone(phone);
+    if (p) {
+      await A.setPin(p.id, pin); CL.forget(p.id); bk(p.id, { code: false });
+      enter(p.id, p.roles.includes(role) ? role : p.roles[0]);
+      showCode(code, 'pinReset'); goOnline(pin);
+    } else {
+      try { await openHere(phone, pin, role); } catch { /* the new PIN opens it once there is signal */ }
+      showCode(code, 'pinReset');
+    }
+  }
+  // Straight after signing in the PIN is still at hand, so an account with no code yet is shown one.
+  async function firstCode(w) {
+    if (bk(w.id).code || sheet.open) return;
+    try {
+      const r = await CL.makeCode(w.id, w.pin, true);
+      if (person?.id !== w.id) return;
+      if (r.status === 'have') { bk(w.id, { code: true }); showBanner(); } else if (r.code && !sheet.open) showCode(r.code);
+    } catch { /* the bar under the title offers it again */ }
+  }
+  // From the menu or the bar. It needs the PIN, so an unlocked phone is not enough to get a code.
+  function askCode(parent) {
+    openSheet(t('recCode'), '', `<p>${t('codeAsk')}</p><form>${pinField(t('curPin'), 'cur')}<button class="btn">${t('getCode')}</button></form>`, (el) => on(el, 'form', async (form, e) => {
       e.preventDefault();
-      const phone = goodPhone(form), pin = phone && newPinOf(form); if (!pin) return;
-      const p = A.byPhone(phone);
-      if (!p) { fail('noAccount', f(form, 'phone')); return; }
-      await A.setPin(p.id, pin); sheet.close(); toast(t('pinChanged'));
-      if (CL.ready && CL.session(p.id)) CL.setPin(p.id, pin).catch(() => {});
-    }, 'submit'));
+      const b = $('.btn', form), id = person.id; b.disabled = true;
+      try {
+        const r = await CL.makeCode(id, f(form, 'cur').value);
+        if (person?.id !== id) return;
+        if (r.status === 'ok') showCode(r.code); else { f(form, 'cur').value = ''; fail(r.status === 'locked' ? 'codeLocked' : 'wrongPin', f(form, 'cur')); }
+      } catch (err) { toast(t(err.status === 404 ? 'onlineSetup' : 'noSignal')); }
+      finally { b.disabled = false; }
+    }, 'submit'), parent);
+  }
+  // The code is shown once and never kept on the phone. It replaces the earlier one only when "I have saved it" is pressed.
+  function showCode(code, note) {
+    const p = person;
+    openSheet(t('recCode'), note ? t(note) : '', `<p>${t('codeSave')}</p><p class="code" dir="ltr">${esc(code)}</p>
+      ${p ? `<a class="btn wa" target="_blank" rel="noopener" href="https://wa.me/${p.phone}?text=${encodeURIComponent(t('codeMsg') + ' ' + code)}">${t('codeSend')}</a>` : ''}
+      <button class="btn" data-saved>${t('codeSaved')}</button><p class="note">${t('codeSecret')}</p>`, (el) => on(el, '[data-saved]', async (b) => {
+      if (!p) { sheet.close(); return; }
+      b.disabled = true;
+      try {
+        if (!await CL.confirmCode(p.id, code)) throw new Error('not kept');
+        bk(p.id, { code: true }); sheet.close(); showBanner(); toast(t('saved'));
+      } catch { toast(t('noSignal')); } finally { b.disabled = false; }
+    }));
   }
 
   function enter(id, role) {
