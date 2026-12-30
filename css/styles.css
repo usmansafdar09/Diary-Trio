@@ -151,3 +151,4 @@ input[type=date]::-webkit-date-and-time-value { text-align:start; min-height:1.4
 dialog:focus { outline:none; }
 .who small.drop { color:var(--tint); font-weight:650; } [data-place][hidden] { display:none; }
 .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 14px; } .chips button { min-height:44px; padding:4px 16px; border:2px solid var(--rule); border-radius:6px; font-weight:600; }
+.faq { border-bottom:1px solid var(--rule); } .faq summary { padding:14px 0; font-weight:650; cursor:pointer; } .faq p { margin:0 0 16px; }

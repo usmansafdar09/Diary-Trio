@@ -938,6 +938,9 @@
   function openPolicy(parent) {
     openSheet(t('privacy'), t('privacyDate'), POLICY.map(([head, body]) => `<h3>${t(head)}</h3><p>${t(body)}</p>`).join(''), null, parent);
   }
+  function openFaq(parent) {
+    openSheet(t('faq'), '', FAQ.map(([ask, answer]) => `<details class="faq"><summary>${t(ask)}</summary><p>${t(answer)}</p></details>`).join(''), null, parent);
+  }
   // Removes this account and its register from this phone. It cannot be undone, so it needs the PIN.
   function deleteAccount() {
     openSheet(t('delAccount'), '', `<p>${t('delWarn')}</p><button class="btn line" data-backup>${t('backup')}</button>
@@ -1319,11 +1322,13 @@
       <h3>${t('backup')}</h3><p class="note ${online() && bk(person.id).at ? 'ok' : ''}">${!online() ? t('backupHint') : bk(person.id).at ? `${t('savedOnline')}: <bdi>${savedAt(bk(person.id))}</bdi>` : t('willSave')}</p>${online() ? `<button class="btn line" data-copies>${t('onlineCopies')}</button>` : ''}<div class="two"><button class="btn line" data-backup>${t('backup')}</button>
       <label class="btn line">${t('restore')}<input type="file" accept=".json,application/json" hidden></label></div>
       ${CL.ready && person ? `<button class="btn line" data-sharing>${t('sharing')}</button>` : ''}
+      <button class="textbtn" data-faq>${t('faq')}</button>
       <button class="textbtn" data-privacy>${t('privacy')}</button>
       ${person ? `<button class="btn line" data-pin>${t('changePin')}</button><button class="btn line danger" data-out>${t('logout')}</button>
       <button class="textbtn danger" data-delete>${t('delAccount')}</button>` : ''}`, (el) => {
       on(el, 'form', (form, e) => { e.preventDefault(); sheet.close(); change(t('saved'), () => { S.name = f(form, 'myname').value.trim(); }); }, 'submit');
       on(el, '[data-unit]', (b) => { unit = b.dataset.unit === 'unitKg' ? 'kg' : 'litre'; store.setItem('dairytrio.unit', unit); render(); openMenu(); });
+      on(el, '[data-faq]', () => openFaq(openMenu));
       on(el, '[data-privacy]', () => openPolicy(openMenu));
       on(el, '[data-delete]', deleteAccount);
       on(el, '[data-sharing]', () => sharingSheet(openMenu));
@@ -1410,9 +1415,10 @@
   function chooseDoor(el) {
     el.innerHTML = `<div class="cover brand">${LOGO}<div><h2>Dairy Trio</h2><p>${t('who')}</p></div></div><ul class="page plain roles">${['delivery', 'farm', 'me']
       .map((r) => `<li data-role="${r}"><button class="who" data-r="${r}">${icon(DOORS[r].icon)}<span><b>${t(DOORS[r].card)}</b><small>${t(DOORS[r].card + 'Hint')}</small></span></button></li>`).join('')}</ul>
-      <button class="textbtn center" data-demo>${t('tryDemo')}</button>`;
+      <button class="textbtn center" data-demo>${t('tryDemo')}</button><button class="textbtn center" data-faq>${t('faq')}</button>`;
     on(el, '[data-r]', (b) => openDoor(b.dataset.r));
     on(el, '[data-demo]', startDemo);
+    on(el, '[data-faq]', () => openFaq());
   }
 
   const pinField = (label, name) => field(label, name, '', 'password', 'inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" class="pin"');
