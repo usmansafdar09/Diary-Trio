@@ -1,8 +1,7 @@
 // People, PINs and sign-in on this phone. The rest of the app only calls this file,
 // so a server login can replace it later without touching the screens.
 //
-// Honest limit: this is a lock for casual eyes. Data on the phone is not encrypted,
-// and an account exists only on the phones where it was made or logged in.
+// An account exists only on the phones where it was made or logged in.
 function createAccounts(store, C) {
   'use strict';
   const PEOPLE = 'dairytrio.people', SESSION = 'dairytrio.session', CLAIMED = 'dairytrio.claimed';

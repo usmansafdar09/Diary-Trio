@@ -936,7 +936,7 @@
 
   /* ---------- privacy and deleting ---------- */
   function openPolicy(parent) {
-    openSheet(t('privacy'), t('privacyDraft'), POLICY.map(([head, body]) => `<h3>${t(head)}</h3><p>${t(body)}</p>`).join(''), null, parent);
+    openSheet(t('privacy'), t('privacyDate'), POLICY.map(([head, body]) => `<h3>${t(head)}</h3><p>${t(body)}</p>`).join(''), null, parent);
   }
   // Removes this account and its register from this phone. It cannot be undone, so it needs the PIN.
   function deleteAccount() {

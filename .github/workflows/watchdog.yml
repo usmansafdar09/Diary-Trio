@@ -38,4 +38,4 @@ jobs:
           answer=$(curl -sS --retry 3 --retry-delay 20 --max-time 30 -X POST "${url%/}/rest/v1/rpc/ping" \
             -H "apikey: $key" -H 'Content-Type: application/json' -d '{}') || answer=""
           echo "Answer: $answer"
-          [ "$answer" = '"ok"' ] || { echo "::error::The database did not answer. Is the project paused, or has schema.sql not been run?"; exit 1; }
+          [ "$answer" = '"ok"' ] || { echo "::error::The database did not answer. Is it paused?"; exit 1; }

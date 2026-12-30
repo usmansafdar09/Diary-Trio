@@ -1,4 +1,4 @@
-// Everything that talks to Supabase. Plain fetch and no library, so the app stays small and
+// Everything that talks to the online database. Plain fetch and no library, so the app stays small and
 // opens offline. The rest of the app only calls this file.
 function createCloud(config, store) {
   'use strict';
@@ -23,8 +23,8 @@ function createCloud(config, store) {
     return data;
   }
 
-  // The users list holds no mobile numbers. The database swaps each number for a code made with its secret key.
-  // Status 404: the database has not had that update yet, so the number itself still works.
+  // The name an account signs in with, made by the database from the mobile number.
+  // Status 404: an older database, where the number itself is used.
   const loginId = (phone) => http('/rest/v1/rpc/login_id', { method: 'POST', body: { p_phone: phone } })
     .catch((e) => { if (e.status === 404) return phone; throw e; });
   // Signs in to an account that already exists online. Status 400: no such number and PIN.
@@ -70,7 +70,7 @@ function createCloud(config, store) {
       || (await rest(id, `shares?select=id,house,code,home&rider=eq.${session(id).uid}&house=eq.${enc(house)}`))[0],
     unshare: (id, share) => rest(id, `shares?id=eq.${enc(share)}`, { method: 'DELETE' }),
     send: (id, share, book) => rest(id, `shares?id=eq.${enc(share)}`, { method: 'PATCH', body: { book, updated_at: new Date().toISOString() } }),
-    // Messages from homes are encrypted by the database. Status 404: it has not had that update yet, so sharing carries on without them.
+    // Status 404: an older database, so sharing carries on without messages.
     asks: (id) => rest(id, 'rpc/list_requests', { method: 'POST', body: {} }).catch((e) => { if (e.status === 404) return []; throw e; }),
     answer: (id, ask, status) => rest(id, 'rpc/answer_request', { method: 'POST', body: { p_id: ask, p_status: status } }),
     // home
@@ -81,7 +81,7 @@ function createCloud(config, store) {
     pushKey: async () => (await http('/functions/v1/notify')).publicKey,
     savePush: (id, sub, lang, unit) => rest(id, 'rpc/save_push', { method: 'POST', body: { p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth, p_lang: lang, p_unit: unit } }),
     dropPush: (id, endpoint) => rest(id, `push_subs?endpoint=eq.${enc(endpoint)}`, { method: 'DELETE' }),
-    // automatic backup: one copy a day for each phone, encrypted by the database. Large registers get longer on a weak signal.
+    // automatic backup: one copy a day for each phone. Large registers get longer on a weak signal.
     saveBackup: (id, device, day, data) => rest(id, 'rpc/save_backup', { method: 'POST', body: { p_device: device, p_day: day, p_data: data }, wait: 60000 }),
     backups: (id) => rest(id, 'rpc/list_backups', { method: 'POST', body: {} }),
     backup: async (id, row) => (await rest(id, 'rpc/read_backup', { method: 'POST', body: row ? { p_device: row.device, p_day: row.day } : {}, wait: 60000 }))[0] || null,
