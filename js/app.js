@@ -1274,7 +1274,7 @@
   // Rider: what homes have asked. Nothing changes until a button here is pressed.
   function checkAsks() {
     if (!asks.length) { sheet.close(); return; }
-    const who = (r) => S.customers.find((c) => c.id === r.shares.house);
+    const who = (r) => S.customers.find((c) => c.id === r.house);
     openSheet(t('asksTitle'), t('asksHint'), `<ul class="page plain">${asks.map((r) => `<li class="awayrow">
         <span class="who"><b>${esc(who(r)?.name || '?')}</b><small>${t({ away: 'awayAsk', drop: 'dropAsk' }[r.kind] || 'differsTitle')}: ${niceDate(r.from_date)}${r.to_date !== r.from_date ? ` – ${niceDate(r.to_date)}` : ''}</small>${r.kind === 'differs' ? `<small class="pre">${esc(r.note)}</small>` : r.kind === 'drop' ? `<small class="drop">${t('leaveAt')}: <bdi>${esc(r.note)}</bdi></small>` : ''}</span>
         ${r.kind === 'differs' && who(r) ? `<button class="btn line" data-open="${r.id}">${t('openDay')}</button>` : ''}
@@ -1300,7 +1300,7 @@
   // Home: send a request to the rider.
   async function sendAsk(kind, from, to, note) {
     try { await CL.ask(person.id, joined[0].id, kind, from, to, note); sheet.close(); toast(t('askSent')); }
-    catch (err) { toast(t(err.status === 400 ? 'onlineSetup' : 'noSignal')); }
+    catch (err) { toast(t(err.status === 400 || err.status === 404 ? 'onlineSetup' : 'noSignal')); }
   }
 
   /* ---------- menu ---------- */

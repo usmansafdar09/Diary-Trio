@@ -70,12 +70,13 @@ function createCloud(config, store) {
       || (await rest(id, `shares?select=id,house,code,home&rider=eq.${session(id).uid}&house=eq.${enc(house)}`))[0],
     unshare: (id, share) => rest(id, `shares?id=eq.${enc(share)}`, { method: 'DELETE' }),
     send: (id, share, book) => rest(id, `shares?id=eq.${enc(share)}`, { method: 'PATCH', body: { book, updated_at: new Date().toISOString() } }),
-    asks: (id) => rest(id, `requests?select=*,shares!inner(house,rider)&status=eq.new&shares.rider=eq.${session(id).uid}&order=created_at`),
-    answer: (id, ask, status) => rest(id, `requests?id=eq.${enc(ask)}`, { method: 'PATCH', body: { status } }),
+    // Messages from homes are encrypted by the database. Status 404: it has not had that update yet, so sharing carries on without them.
+    asks: (id) => rest(id, 'rpc/list_requests', { method: 'POST', body: {} }).catch((e) => { if (e.status === 404) return []; throw e; }),
+    answer: (id, ask, status) => rest(id, 'rpc/answer_request', { method: 'POST', body: { p_id: ask, p_status: status } }),
     // home
     join: (id, code) => rest(id, 'rpc/join_house', { method: 'POST', body: { join_code: code } }),
     books: (id) => rest(id, `shares?select=id,book,updated_at&home=eq.${session(id).uid}&order=updated_at.desc`),
-    ask: (id, share, kind, from, to, note) => rest(id, 'requests', { method: 'POST', body: { share, kind, from_date: from, to_date: to, note: note.slice(0, 500) }, prefer: 'return=minimal' }),
+    ask: (id, share, kind, from, to, note) => rest(id, 'rpc/send_request', { method: 'POST', body: { p_share: share, p_kind: kind, p_from: from, p_to: to, p_note: note.slice(0, 500) } }),
     // notifications: the public key comes from the server function, so config.js needs nothing new
     pushKey: async () => (await http('/functions/v1/notify')).publicKey,
     savePush: (id, sub, lang, unit) => rest(id, 'rpc/save_push', { method: 'POST', body: { p_endpoint: sub.endpoint, p_p256dh: sub.keys.p256dh, p_auth: sub.keys.auth, p_lang: lang, p_unit: unit } }),
